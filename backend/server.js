@@ -268,13 +268,13 @@ app.post('/api/users/:username/resign', async (req, res) => {
                 if (stock) {
                     if (resData.usedQty > 0) {
                         stock.usedStock += resData.usedQty;
-                        await new StockTransaction({ itemType: reqItem.itemType, size: reqItem.size, transactionType: 'RETURN-USED', quantity: resData.usedQty, reason: `รับคืนมือสอง (พนักงานลาออก: ${user.name})`, adminUser }).save();
+                        await new StockTransaction({ itemType: reqItem.itemType, size: reqItem.size, transactionType: 'RETURN-USED', quantity: resData.usedQty, reason: `รับคืนมือสอง (พนักงานลาออก: ${user.name} (${user.username}))`, adminUser }).save();
                         returnedUsedCount += resData.usedQty;
                         notesArr.push(`มือสอง ${resData.usedQty}`);
                     }
                     if (resData.damagedQty > 0) {
                         stock.damagedStock += resData.damagedQty;
-                        await new StockTransaction({ itemType: reqItem.itemType, size: reqItem.size, transactionType: 'RETURN-DAMAGED', quantity: resData.damagedQty, reason: `รับคืนชำรุด (พนักงานลาออก: ${user.name})`, adminUser }).save();
+                        await new StockTransaction({ itemType: reqItem.itemType, size: reqItem.size, transactionType: 'RETURN-DAMAGED', quantity: resData.damagedQty, reason: `รับคืนชำรุด (พนักงานลาออก: ${user.name} (${user.username}))`, adminUser }).save();
                         returnedDamagedCount += resData.damagedQty;
                         notesArr.push(`ชำรุด ${resData.damagedQty}`);
                     }
@@ -417,12 +417,13 @@ app.post('/api/requests/bulk-assign', async (req, res) => {
         await stock.save();
 
         // บันทึก Log การหักสต๊อก 1 รายการรวม
+        const bulkUsernames = matchedUsers.map(u => u.username).filter(Boolean).join(', ');
         await new StockTransaction({
             itemType: itemType.trim(),
             size: size.trim(),
             transactionType: reqCondition === 'Used' ? 'OUT-USED' : 'OUT',
             quantity: -Math.abs(totalQtyNeeded),
-            reason: `แจกจ่ายแบบกลุ่มให้ ${matchedUsers.length} คน (คนละ ${qtyPerUser})`,
+            reason: `แจกจ่ายแบบกลุ่มให้ ${matchedUsers.length} คน (คนละ ${qtyPerUser})${bulkUsernames ? ` [${bulkUsernames}]` : ''}`,
             adminUser: adminUser || 'Admin'
         }).save();
 
@@ -541,7 +542,7 @@ app.post('/api/requests/import', csvUpload.single('csvfile'), async (req, res) =
                         size: data.size,
                         transactionType: data.reqCondition === 'Used' ? 'OUT-USED' : 'OUT',
                         quantity: -Math.abs(data.qty),
-                        reason: `ตัดสต๊อกอัตโนมัติ (นำเข้า CSV ย้อนหลังให้: ${user.name})`,
+                        reason: `ตัดสต๊อกอัตโนมัติ (นำเข้า CSV ย้อนหลังให้: ${user.name} (${user.username}))`,
                         adminUser: req.body.adminUser || 'System'
                     }).save();
                 }
@@ -571,6 +572,45 @@ app.get('/api/export/history', async (req, res) => {
     } catch (err) { res.status(500).send("Export Error"); }
 });
 
+async function buildUserNameToUsernameMap() {
+    const users = await User.find({}, 'username name').lean();
+    const map = new Map();
+    users.forEach(u => {
+        if (u.name && u.username) {
+            const key = u.name.trim();
+            map.set(key, u.username);
+            map.set(key.toLowerCase(), u.username);
+        }
+    });
+    return map;
+}
+
+function enrichStockReasonWithUsername(reason, nameToUsernameMap) {
+    if (!reason) return '-';
+    const text = String(reason).trim();
+    const patterns = [
+        /^(เบิกจ่ายให้\s+)(.+?)(\s*\(มือสอง\))?$/,
+        /^(รับคืนจาก\s+)(.+?)()$/,
+        /^(รับคืน(?:มือสอง|ชำรุด)\s*\(พนักงานลาออก:\s*)(.+?)(\))$/,
+        /^(ตัดสต๊อกอัตโนมัติ\s*\(นำเข้า CSV ย้อนหลังให้:\s*)(.+?)(\))$/,
+        /^(เบิกจ่ายทดแทนให้\s+)(.+?)()$/
+    ];
+    for (const regex of patterns) {
+        const match = text.match(regex);
+        if (match) {
+            const prefix = match[1];
+            const rawName = match[2].trim();
+            const suffix = match[3] || '';
+            const username = nameToUsernameMap.get(rawName) || nameToUsernameMap.get(rawName.toLowerCase());
+            if (username && !rawName.includes(`(${username})`)) {
+                return `${prefix}${rawName} (${username})${suffix}`;
+            }
+            return text;
+        }
+    }
+    return text;
+}
+
 app.get('/api/export/stock-history', async (req, res) => {
     try {
         const { itemType, size } = req.query;
@@ -578,10 +618,15 @@ app.get('/api/export/stock-history', async (req, res) => {
         if (itemType) query.itemType = itemType;
         if (size) query.size = size;
         
-        const history = await StockTransaction.find(query).sort({ createdAt: -1 });
+        const [history, nameToUsernameMap] = await Promise.all([
+            StockTransaction.find(query).sort({ createdAt: -1 }).lean(),
+            buildUserNameToUsernameMap()
+        ]);
+        const esc = (v) => String(v ?? '').replace(/"/g, '""');
         let csv = '\uFEFFเวลา,พัสดุ,ไซส์,ประเภทรายการ,จำนวน(ชิ้น),เหตุผล,ผู้ทำรายการ\n';
-        history.forEach(log => { 
-            csv += `"${new Date(log.createdAt).toLocaleString()}","${log.itemType}","${log.size}","${log.transactionType}",${log.quantity},"${log.reason || '-'}","${log.adminUser}"\n`; 
+        history.forEach(log => {
+            const enrichedReason = enrichStockReasonWithUsername(log.reason, nameToUsernameMap);
+            csv += `"${esc(new Date(log.createdAt).toLocaleString())}","${esc(log.itemType)}","${esc(log.size)}","${esc(log.transactionType)}",${log.quantity},"${esc(enrichedReason)}","${esc(log.adminUser)}"\n`; 
         });
         
         res.header('Content-Type', 'text/csv; charset=utf-8');
@@ -713,7 +758,17 @@ app.post('/api/stock/advanced-adjust', async (req, res) => {
 });
 
 app.get('/api/stock/history', async (req, res) => {
-    try { res.json(await StockTransaction.find({ itemType: req.query.itemType, size: req.query.size }).sort({ createdAt: -1 })); } 
+    try {
+        const [history, nameToUsernameMap] = await Promise.all([
+            StockTransaction.find({ itemType: req.query.itemType, size: req.query.size }).sort({ createdAt: -1 }).lean(),
+            buildUserNameToUsernameMap()
+        ]);
+        const enriched = history.map(log => ({
+            ...log,
+            reason: enrichStockReasonWithUsername(log.reason, nameToUsernameMap)
+        }));
+        res.json(enriched);
+    }
     catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -855,7 +910,9 @@ app.post('/api/admin/approve', async (req, res) => {
         await stock.save();
 
         const transactionType = stockType === 'Used' ? 'OUT-USED' : 'OUT';
-        const logReason = `เบิกจ่ายให้ ${request.requesterName} ${stockType === 'Used' ? '(มือสอง)' : ''}`;
+        const reqUser = await User.findOne({ name: request.requesterName }).lean();
+        const requesterLabel = reqUser ? `${request.requesterName} (${reqUser.username})` : request.requesterName;
+        const logReason = `เบิกจ่ายให้ ${requesterLabel}${stockType === 'Used' ? ' (มือสอง)' : ''}`;
         await new StockTransaction({ itemType: request.itemType, size: request.size, transactionType, quantity: -Math.abs(approvedQuantity), reason: logReason, adminUser }).save();
 
         request.status = 'Approved'; 
@@ -893,7 +950,9 @@ app.post('/api/admin/return-only', async (req, res) => {
         stock[targetField] += request.quantity;
         await stock.save();
 
-        await new StockTransaction({ itemType: request.itemType, size: request.size, transactionType, quantity: request.quantity, reason: `รับคืนจาก ${request.requesterName}`, adminUser }).save();
+        const reqUserReturn = await User.findOne({ name: request.requesterName }).lean();
+        const returnLabel = reqUserReturn ? `${request.requesterName} (${reqUserReturn.username})` : request.requesterName;
+        await new StockTransaction({ itemType: request.itemType, size: request.size, transactionType, quantity: request.quantity, reason: `รับคืนจาก ${returnLabel}`, adminUser }).save();
         request.status = 'Returned'; request.notes = `รับคืนโดย ${adminUser} (สภาพ: ${returnCondition})`; await request.save();
         sendPushMessage(request, 'อนุมัติคำขอ'); 
         res.json({ success: true });
@@ -911,11 +970,13 @@ app.post('/api/admin/return-disburse', async (req, res) => {
         const targetField = returnCondition === 'Used' ? 'usedStock' : 'damagedStock';
         const tTypeIn = returnCondition === 'Used' ? 'RETURN-USED' : 'RETURN-DAMAGED';
         stock[targetField] += request.quantity;
-        await new StockTransaction({ itemType: request.itemType, size: request.size, transactionType: tTypeIn, quantity: request.quantity, reason: `รับคืนจาก ${request.requesterName}`, adminUser }).save();
+        const reqUserDisburse = await User.findOne({ name: request.requesterName }).lean();
+        const disburseLabel = reqUserDisburse ? `${request.requesterName} (${reqUserDisburse.username})` : request.requesterName;
+        await new StockTransaction({ itemType: request.itemType, size: request.size, transactionType: tTypeIn, quantity: request.quantity, reason: `รับคืนจาก ${disburseLabel}`, adminUser }).save();
 
         stock.newStock -= request.quantity;
         await stock.save();
-        await new StockTransaction({ itemType: request.itemType, size: request.size, transactionType: 'OUT', quantity: -Math.abs(request.quantity), reason: `เบิกจ่ายทดแทน`, adminUser }).save();
+        await new StockTransaction({ itemType: request.itemType, size: request.size, transactionType: 'OUT', quantity: -Math.abs(request.quantity), reason: `เบิกจ่ายทดแทนให้ ${disburseLabel}`, adminUser }).save();
 
         request.status = 'Returned'; request.notes = `รับคืน(${returnCondition}) และเบิกของใหม่ให้แล้ว`; await request.save();
         const newReq = await new Request({ requestId: generateRequestId(), requesterName: request.requesterName, department: request.department, itemType: request.itemType, size: request.size, quantity: request.quantity, reason: `ทดแทนของชำรุด`, status: 'Approved' }).save();
