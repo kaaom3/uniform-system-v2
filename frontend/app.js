@@ -1,5 +1,7 @@
 const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.protocol === 'file:';
-const API_BASE_URL = isLocalhost ? 'http://localhost:3000' : 'https://uniform-system-v2.onrender.com';
+const isRenderFrontend = window.location.hostname.endsWith('.onrender.com');
+const API_BASE_URL = isLocalhost ? 'http://localhost:3000' : (isRenderFrontend ? 'https://uniform-system-v2.onrender.com' : window.location.origin);
+window.API_BASE_URL = API_BASE_URL;
 
 const AppState = { currentUser: null };
 
@@ -384,7 +386,7 @@ function showLoadingButton(btn, isLoading, text='') {
 }
 function openModalAnimation(m) { m.classList.remove('hidden'); setTimeout(() => m.classList.remove('opacity-0'), 10); }
 function closeModalAnimation(m) { m.classList.add('opacity-0'); setTimeout(() => m.classList.add('hidden'), 300); }
-function getImageUrl(url) { return url.startsWith('http') ? url : API_BASE_URL + '/' + url; }
+function getImageUrl(url) { if (!url) return ''; return (url.startsWith('http') || url.startsWith('data:')) ? url : `${API_BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`; }
 
 
 

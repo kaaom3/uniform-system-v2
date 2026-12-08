@@ -3,7 +3,7 @@ const https = require('https');
 // Token ใหม่ล่าสุดที่เพิ่งอัปเดต
 const CHANNEL_ACCESS_TOKEN = "dCnA72Q1lQkAo6W2wY4q/3JLZiUJ0UqF3r/5H/kYLVylWAaab2u3FRxeNmJN536psAEbkV56INlKAoCMSfD9wF0CTxZ7x/WAgUKVv0warZ5lbiA1BTIdtwG26FuNFudDcHun6BslptbMbk6xpk5QdQdB04t89/1O/w1cDnyilFU=";
 const TARGET_ID = "C3861e25e3cbe0ab282c2c43fa749e436";
-const SYSTEM_URL = "https://uniform-system-hg0e.onrender.com"; 
+const SYSTEM_URL = process.env.FRONTEND_URL || process.env.BACKEND_URL || "https://uniform-system-hg0e.onrender.com"; 
 
 function createRequestNotificationFlexMessage(data, type) {
   let headerText = 'มีการอัปเดตระบบ';

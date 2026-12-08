@@ -1,5 +1,7 @@
 const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.protocol === 'file:';
-const API_BASE_URL = isLocalhost ? 'http://localhost:3000' : 'https://uniform-system-v2.onrender.com';
+const isRenderFrontend = window.location.hostname.endsWith('.onrender.com');
+const API_BASE_URL = isLocalhost ? 'http://localhost:3000' : (isRenderFrontend ? 'https://uniform-system-v2.onrender.com' : window.location.origin);
+window.API_BASE_URL = API_BASE_URL;
 
 const storedUser = sessionStorage.getItem('currentUser');
 if (!storedUser) {
@@ -882,7 +884,7 @@ function showLoadingButton(button, isLoading, originalHTML = '') {
 function getImageUrl(url) {
     if(!url) return '';
     if(url.startsWith('http') || url.startsWith('data:')) return url;
-    return `${API_BASE_URL}${url}`;
+    return `${API_BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
 // ================= WATERMARK PDPA =================

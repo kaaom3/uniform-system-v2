@@ -2,11 +2,14 @@
 // 🌟 ADMIN MODULE: CORE & INIT
 // ============================================================================
 const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.protocol === 'file:';
-const API_BASE_URL = isLocalhost ? 'http://localhost:3000' : 'https://uniform-system-v2.onrender.com';
+const isRenderFrontend = window.location.hostname.endsWith('.onrender.com');
+const API_BASE_URL = isLocalhost ? 'http://localhost:3000' : (isRenderFrontend ? 'https://uniform-system-v2.onrender.com' : window.location.origin);
+window.API_BASE_URL = API_BASE_URL;
 
 function getImageUrl(url) {
     if (!url) return 'https://placehold.co/128x128/e2e8f0/64748b?text=No+Image';
-    return url.startsWith('http') ? url : API_BASE_URL + '/' + url;
+    if (url.startsWith('http') || url.startsWith('data:')) return url;
+    return `${API_BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
 const AppState = {

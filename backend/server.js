@@ -7,6 +7,7 @@ const cloudinary = require('cloudinary').v2;
 const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const https = require('https'); 
 const iconv = require('iconv-lite'); 
 
@@ -46,33 +47,68 @@ app.use('/api/liff', liffRoutes);
 app.get('/api/ping', (req, res) => res.json({ status: 'ok', message: 'Server is awake' }));
 
 // ==========================================
-// ☁️ CLOUDINARY CONFIG
+// ☁️ / 💾 STORAGE CONFIG (Local Server หรือ Cloudinary)
 // ==========================================
-if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY) {
-    console.error("⚠️ คำเตือน: ยังไม่ได้ตั้งค่าคีย์ Cloudinary ในไฟล์ .env หรือ บนเว็บ Render");
-}
+const STORAGE_MODE = (process.env.STORAGE_MODE || 'cloudinary').toLowerCase();
+const LOCAL_UPLOAD_DIR = process.env.LOCAL_UPLOAD_DIR
+    ? path.resolve(process.env.LOCAL_UPLOAD_DIR)
+    : path.join(__dirname, 'uploads', 'images');
+const CSV_UPLOAD_DIR = path.join(__dirname, 'uploads');
 
-cloudinary.config({
-    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-    api_key: process.env.CLOUDINARY_API_KEY,
-    api_secret: process.env.CLOUDINARY_API_SECRET
-});
+fs.mkdirSync(LOCAL_UPLOAD_DIR, { recursive: true });
+fs.mkdirSync(CSV_UPLOAD_DIR, { recursive: true });
 
-const storage = new CloudinaryStorage({
-    cloudinary: cloudinary,
-    params: {
-        folder: 'uniform_system', 
-        allowed_formats: ['jpg', 'png', 'jpeg', 'webp']
+// เสิร์ฟรูปภาพที่เก็บในเครื่อง Server และไฟล์หน้าเว็บ Frontend (รองรับ Tailscale Funnel / Windows Server)
+app.use('/uploads/images', express.static(LOCAL_UPLOAD_DIR));
+app.use(express.static(path.join(__dirname, '../frontend')));
+
+let upload;
+if (STORAGE_MODE === 'local') {
+    console.log(`💾 Storage Mode: LOCAL (${LOCAL_UPLOAD_DIR})`);
+    const localStorage = multer.diskStorage({
+        destination: (req, file, cb) => cb(null, LOCAL_UPLOAD_DIR),
+        filename: (req, file, cb) => {
+            const ext = (path.extname(file.originalname) || '.jpg').toLowerCase();
+            const safeExt = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext) ? ext : '.jpg';
+            cb(null, `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${safeExt}`);
+        }
+    });
+    upload = multer({
+        storage: localStorage,
+        limits: { fileSize: 5 * 1024 * 1024 },
+        fileFilter: (req, file, cb) => {
+            if (/^image\/(jpeg|jpg|png|webp)$/.test(file.mimetype)) cb(null, true);
+            else cb(new Error('อนุญาตเฉพาะไฟล์รูปภาพ (JPG, PNG, WEBP)'));
+        }
+    });
+} else {
+    console.log('☁️ Storage Mode: CLOUDINARY');
+    if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY) {
+        console.error("⚠️ คำเตือน: ยังไม่ได้ตั้งค่าคีย์ Cloudinary ในไฟล์ .env หรือ บนเว็บ Render");
     }
-});
 
-const upload = multer({ storage: storage });
+    cloudinary.config({
+        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+        api_key: process.env.CLOUDINARY_API_KEY,
+        api_secret: process.env.CLOUDINARY_API_SECRET
+    });
+
+    const storage = new CloudinaryStorage({
+        cloudinary: cloudinary,
+        params: {
+            folder: 'uniform_system', 
+            allowed_formats: ['jpg', 'png', 'jpeg', 'webp']
+        }
+    });
+
+    upload = multer({ storage: storage });
+}
 
 // ==========================================
 // 🔗 เชื่อมต่อ MONGODB
 // ==========================================
 mongoose.connect(process.env.MONGO_URI, { useNewUrlParser: true, useUnifiedTopology: true })
-    .then(() => console.log('✅ Connected to MongoDB Atlas'))
+    .then(() => console.log('✅ Connected to MongoDB'))
     .catch(err => console.error('❌ MongoDB Error:', err));
 
 const generateRequestId = () => 'REQ-' + Math.random().toString(36).substr(2, 9).toUpperCase();
@@ -312,13 +348,16 @@ app.delete('/api/users/:username', async (req, res) => {
 // ==========================================
 // 📂 API: FILE UPLOAD & CSV EXPORT
 // ==========================================
-const csvUpload = multer({ dest: 'uploads/' });
+const csvUpload = multer({ dest: CSV_UPLOAD_DIR });
 
 app.post('/api/upload', upload.single('image'), (req, res) => {
     try {
         if (!req.file) return res.status(400).json({ error: "ไม่พบไฟล์ที่อัปโหลด" });
-        console.log("✅ รูปถูกอัปโหลดไปที่ Cloudinary สำเร็จ:", req.file.path);
-        res.json({ imageUrl: req.file.path });
+        const imageUrl = STORAGE_MODE === 'local'
+            ? `/uploads/images/${req.file.filename}`
+            : req.file.path;
+        console.log(`✅ อัปโหลดรูปสำเร็จ (${STORAGE_MODE}):`, imageUrl);
+        res.json({ imageUrl });
     } catch (err) {
         console.error("❌ อัปโหลดรูปล้มเหลว:", err);
         res.status(500).json({ error: "อัปโหลดรูปล้มเหลว" });

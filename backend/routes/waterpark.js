@@ -71,8 +71,31 @@ const sendEmailViaGmailAPI = async (mailOptions) => {
     return { messageId: res.data.id };
 };
 
+const LOCAL_UPLOAD_DIR = process.env.LOCAL_UPLOAD_DIR
+    ? path.resolve(process.env.LOCAL_UPLOAD_DIR)
+    : path.join(__dirname, '../uploads/images');
+
+const isStoredImageUrl = (imageUrl) => {
+    if (!imageUrl || imageUrl === 'DELETED') return false;
+    return imageUrl.includes('cloudinary.com') || imageUrl.startsWith('/uploads/images/');
+};
+
 const deleteCloudinaryImage = async (imageUrl) => {
-    if (!imageUrl || !imageUrl.includes('cloudinary.com')) return;
+    if (!imageUrl || imageUrl === 'DELETED') return;
+    if (imageUrl.startsWith('/uploads/images/')) {
+        try {
+            const filename = path.basename(imageUrl);
+            const filePath = path.join(LOCAL_UPLOAD_DIR, filename);
+            if (fs.existsSync(filePath)) {
+                fs.unlinkSync(filePath);
+                console.log(`[Local Storage] Deleted image: ${filename}`);
+            }
+        } catch (err) {
+            console.error('[Local Storage] Delete Error:', err.message);
+        }
+        return;
+    }
+    if (!imageUrl.includes('cloudinary.com')) return;
     try {
         const regex = /\/upload\/(?:v\d+\/)?([^.]+)/;
         const match = imageUrl.match(regex);
@@ -87,6 +110,15 @@ const deleteCloudinaryImage = async (imageUrl) => {
 };
 
 const fetchImageBuffer = (url) => {
+    if (url && url.startsWith('/uploads/images/')) {
+        try {
+            const filePath = path.join(LOCAL_UPLOAD_DIR, path.basename(url));
+            if (fs.existsSync(filePath)) return Promise.resolve(fs.readFileSync(filePath));
+            return Promise.resolve(null);
+        } catch (err) {
+            return Promise.resolve(null);
+        }
+    }
     return new Promise((resolve) => {
         https.get(url, (res) => {
             if (res.statusCode !== 200) return resolve(null);
@@ -1023,7 +1055,7 @@ cron.schedule('0 17 * * 0', async () => {
         }
 
         const bookings = await WaterparkBooking.find({
-            'guests.idCardImageUrl': { $regex: 'cloudinary.com' }
+            'guests.idCardImageUrl': { $regex: 'cloudinary\\.com|^/uploads/images/' }
         });
 
         if (bookings.length === 0) {
@@ -1052,7 +1084,7 @@ cron.schedule('0 17 * * 0', async () => {
 
         for (let b of bookings) {
             for (let g of b.guests) {
-                if (g.idCardImageUrl && g.idCardImageUrl.includes('cloudinary.com')) {
+                if (isStoredImageUrl(g.idCardImageUrl)) {
                     
                     const isRelative = await WaterparkRelative.exists({ idCardImageUrl: g.idCardImageUrl });
                     
@@ -1099,7 +1131,7 @@ cron.schedule('0 17 * * 0', async () => {
                     from: `"Uniform & Waterpark System" <${process.env.EMAIL_USER}>`,
                     to: process.env.REPORT_EMAIL_TO,
                     subject: 'รายงานตรวจสอบและลบรูปบุคคลภายนอกสวนน้ำ (อัตโนมัติ)',
-                    text: 'นี่คืออีเมลอัตโนมัติจากระบบ\n\nแนบไฟล์รายงาน PDF ประจำสัปดาห์ สำหรับตรวจสอบรูปบัตรประชาชนบุคคลภายนอกที่เข้าใช้งานสวนน้ำ\nระบบได้ทำการส่งรูปและทำการ "ลบรูปออกจากฐานข้อมูล (Cloudinary)" เรียบร้อยแล้วเพื่อความปลอดภัยของข้อมูล (PDPA)',
+                    text: 'นี่คืออีเมลอัตโนมัติจากระบบ\n\nแนบไฟล์รายงาน PDF ประจำสัปดาห์ สำหรับตรวจสอบรูปบัตรประชาชนบุคคลภายนอกที่เข้าใช้งานสวนน้ำ\nระบบได้ทำการส่งรูปและทำการ "ลบรูปออกจากระบบคลังภาพ" เรียบร้อยแล้วเพื่อความปลอดภัยของข้อมูล (PDPA)',
                     attachments: [
                         {
                             filename: `Waterpark_Report_${new Date().toISOString().split('T')[0]}.pdf`,
@@ -1130,7 +1162,7 @@ cron.schedule('0 17 * * 0', async () => {
             }
         }
 
-        console.log(`[Cron Job] Cleanup complete. Deleted ${deletedCount} images from Cloudinary.`);
+        console.log(`[Cron Job] Cleanup complete. Deleted ${deletedCount} images.`);
 
     } catch (error) {
         console.error('[Cron Job] Error during weekly cleanup:', error);
