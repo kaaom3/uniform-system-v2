@@ -581,7 +581,7 @@ app.post('/api/requests/import', csvUpload.single('csvfile'), async (req, res) =
                         size: data.size,
                         transactionType: data.reqCondition === 'Used' ? 'OUT-USED' : 'OUT',
                         quantity: -Math.abs(data.qty),
-                        reason: `ตัดสต๊อกอัตโนมัติ (นำเข้า CSV ย้อนหลังให้: ${user.name} (${user.username}))`,
+                        reason: `ตัดสต๊อกอัตโนมัติ (ให้: ${user.name} (${user.username}))`,
                         adminUser: req.body.adminUser || 'System'
                     }).save();
                 }
@@ -626,12 +626,12 @@ async function buildUserNameToUsernameMap() {
 
 function enrichStockReasonWithUsername(reason, nameToUsernameMap) {
     if (!reason) return '-';
-    const text = String(reason).trim();
+    const text = String(reason).trim().replace(/นำเข้า CSV ย้อนหลังให้/g, 'ให้');
     const patterns = [
         /^(เบิกจ่ายให้\s+)(.+?)(\s*\(มือสอง\))?$/,
         /^(รับคืนจาก\s+)(.+?)()$/,
         /^(รับคืน(?:มือสอง|ชำรุด)\s*\(พนักงานลาออก:\s*)(.+?)(\))$/,
-        /^(ตัดสต๊อกอัตโนมัติ\s*\(นำเข้า CSV ย้อนหลังให้:\s*)(.+?)(\))$/,
+        /^(ตัดสต๊อกอัตโนมัติ\s*\(ให้:\s*)(.+?)(\))$/,
         /^(เบิกจ่ายทดแทนให้\s+)(.+?)()$/
     ];
     for (const regex of patterns) {
