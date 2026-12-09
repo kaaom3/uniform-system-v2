@@ -1,6 +1,13 @@
 const isFileProtocol = window.location.protocol === 'file:';
 const isRenderFrontend = window.location.hostname.endsWith('.onrender.com');
-const API_BASE_URL = isFileProtocol ? 'http://localhost:4050' : (isRenderFrontend ? 'https://uniform-system-v2.onrender.com' : window.location.origin);
+const isVercelFrontend = window.location.hostname.endsWith('.vercel.app');
+const API_BASE_URL = isFileProtocol
+    ? 'http://localhost:4050'
+    : isRenderFrontend
+        ? 'https://uniform-system-v2.onrender.com'
+        : isVercelFrontend
+            ? 'https://vana-vir-app04.tail0f9b11.ts.net'
+            : window.location.origin;
 window.API_BASE_URL = API_BASE_URL;
 
 const storedUser = sessionStorage.getItem('currentUser');
