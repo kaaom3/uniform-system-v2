@@ -202,7 +202,7 @@ function checkAdminSession() {
     if (!storedUser) { window.location.href = 'index.html'; return; }
     const user = JSON.parse(storedUser);
     
-    if (user.role !== 'admin' && !user.isHeadApprover) { window.location.href = 'index.html'; return; }
+    if (user.role !== 'admin' && !user.isHeadApprover && !user.isExecutiveApprover) { window.location.href = 'index.html'; return; }
     
     AppState.currentUser = user; 
     document.getElementById('admin-user-name').textContent = user.name;
@@ -375,13 +375,20 @@ async function loadWaterparkApprovals() {
 
             // 💡 แก้ไขลอจิกการมองเห็นปุ่มอนุมัติ
             let canApprove = false;
-            if (AppState.currentUser.role === 'admin') { 
+            if (AppState.currentUser.role === 'admin') {
                 canApprove = true; // Admin จัดการได้ทุกสเต็ป และแก้ไขข้ามสเต็ปได้
-            } else if (req.status === 'Pending_Head' && AppState.currentUser.isHeadApprover && req.department === AppState.currentUser.department) { 
+            } else if (req.status === 'Pending_Head' && req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username)) {
+                canApprove = true; // ผู้อนุมัติที่ถูกระบุชื่อ (รวมผู้อนุมัติพิเศษ Mgr/Dir)
+            } else if (req.status === 'Pending_Head' && AppState.currentUser.isHeadApprover && req.department === AppState.currentUser.department) {
                 canApprove = true; // หัวหน้าแผนกจัดการได้เฉพาะแผนกตัวเองที่อยู่ในสเต็ปแรก
             }
 
-            let statusBadge = req.status === 'Pending_Head' ? '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-800 border border-yellow-200 whitespace-nowrap">รอหัวหน้า</span>' : '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-orange-100 text-orange-800 border border-orange-200 whitespace-nowrap">รอ HR อนุมัติ</span>';
+            let statusBadge = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-orange-100 text-orange-800 border border-orange-200 whitespace-nowrap">รอ HR อนุมัติ</span>';
+            if (req.status === 'Pending_Head') {
+                statusBadge = req.isExecutiveApproval
+                    ? '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-purple-100 text-purple-800 border border-purple-200 whitespace-nowrap">รอผู้อนุมัติพิเศษ</span>'
+                    : '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-800 border border-yellow-200 whitespace-nowrap">รอหัวหน้า</span>';
+            }
             let actionButtons = '';
             
             if (canApprove) {
@@ -1712,7 +1719,10 @@ function renderUsersTable() {
             else if (user.positionLevel === 'Tier2_Manager') { tierText = 'Tier 2 (Mgr)'; tierColor = 'bg-blue-100 text-blue-700'; }
             else if (user.positionLevel === 'Tier3_Director') { tierText = 'Tier 3 (Dir)'; tierColor = 'bg-purple-100 text-purple-700'; }
             
-            const headBadge = user.isHeadApprover ? `<span class="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-[10px] font-bold border border-yellow-300">มีสิทธิ์อนุมัติ</span>` : `<span class="text-slate-400 text-[10px]">-</span>`;
+            const approverBadges = [];
+            if (user.isHeadApprover) approverBadges.push('<span class="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-[10px] font-bold border border-yellow-300">หัวหน้าแผนก</span>');
+            if (user.isExecutiveApprover) approverBadges.push('<span class="bg-purple-100 text-purple-800 px-2 py-0.5 rounded text-[10px] font-bold border border-purple-300">อนุมัติ Mgr/Dir</span>');
+            const headBadge = approverBadges.length > 0 ? `<div class="flex flex-col items-center gap-1">${approverBadges.join('')}</div>` : `<span class="text-slate-400 text-[10px]">-</span>`;
             const regUnlockedBadge = user.waterparkRegUnlocked ? '<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-200">เปิด</span>' : '<span class="bg-slate-100 text-slate-400 px-2 py-0.5 rounded text-[10px] font-bold border border-slate-200">ปิด</span>';
             const emailHtml = user.email ? `<p class="text-[10px] text-slate-500 mt-0.5">Email: ${user.email}</p>` : `<p class="text-[10px] text-slate-400 mt-0.5 italic">ไม่มีอีเมล</p>`;
 
@@ -1781,7 +1791,8 @@ async function handleSaveUser(e) {
         role: document.getElementById('user-form-role').value, 
         status: document.getElementById('user-form-status').value, 
         positionLevel: document.getElementById('user-form-position').value,
-        isHeadApprover: document.getElementById('user-form-is-head') ? document.getElementById('user-form-is-head').checked : false, 
+        isHeadApprover: document.getElementById('user-form-is-head') ? document.getElementById('user-form-is-head').checked : false,
+        isExecutiveApprover: document.getElementById('user-form-is-exec-approver') ? document.getElementById('user-form-is-exec-approver').checked : false,
         waterparkRegUnlocked: document.getElementById('user-form-reg-unlocked') ? document.getElementById('user-form-reg-unlocked').checked : false
     };
     
@@ -1814,6 +1825,7 @@ function populateUserForm(username) {
         document.getElementById('user-form-status').value = user.status || 'active'; 
         document.getElementById('user-form-position').value = user.positionLevel || 'Tier1_Staff';
         if(document.getElementById('user-form-is-head')) document.getElementById('user-form-is-head').checked = user.isHeadApprover === true;
+        if(document.getElementById('user-form-is-exec-approver')) document.getElementById('user-form-is-exec-approver').checked = user.isExecutiveApprover === true;
         if(document.getElementById('user-form-reg-unlocked')) document.getElementById('user-form-reg-unlocked').checked = user.waterparkRegUnlocked === true;
         
         // อนุญาตให้แก้ไข Username ได้แล้ว
@@ -1834,6 +1846,7 @@ function clearUserForm() {
     
     if(document.getElementById('user-form-username')) document.getElementById('user-form-username').disabled = false; 
     if(document.getElementById('user-form-is-head')) document.getElementById('user-form-is-head').checked = false;
+    if(document.getElementById('user-form-is-exec-approver')) document.getElementById('user-form-is-exec-approver').checked = false;
     if(document.getElementById('user-form-reg-unlocked')) document.getElementById('user-form-reg-unlocked').checked = false;
     
     const modalTitle = document.getElementById('user-modal-title');

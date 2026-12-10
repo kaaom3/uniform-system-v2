@@ -94,7 +94,7 @@ function onLoginSuccess(user) {
     }
 
     // 💡 แต่ถ้าเป็น Admin หรือ หัวหน้า ให้ดึงข้อมูลรออนุมัติมาโชว์ที่ Widget หน้าแรก
-    if (user.role === 'admin' || user.isHeadApprover) {
+    if (user.role === 'admin' || user.isHeadApprover || user.isExecutiveApprover) {
         loadWaterparkApprovals();
     }
     

@@ -21,6 +21,8 @@ const userSchema = new mongoose.Schema({
     },
     // สิทธิ์การเป็นหัวหน้าผู้อนุมัติประจำแผนก (สวนน้ำ)
     isHeadApprover: { type: Boolean, default: false },
+    // สิทธิ์ผู้อนุมัติพิเศษสำหรับ Manager และ Director (อนุมัติสมบูรณ์ทันที)
+    isExecutiveApprover: { type: Boolean, default: false },
     // สถานะปลดล็อคการลงทะเบียนญาติ (สำหรับให้แอดมินเปิดให้ลงใหม่)
     waterparkRegUnlocked: { type: Boolean, default: false },
     

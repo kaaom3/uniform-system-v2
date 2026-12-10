@@ -192,6 +192,7 @@ app.post('/api/auth/login', async (req, res) => {
             department: user.department, 
             role: user.role, 
             isHeadApprover: user.isHeadApprover, // ส่งสถานะหัวหน้าเพื่อใช้ใน Frontend
+            isExecutiveApprover: user.isExecutiveApprover === true, // ส่งสถานะผู้อนุมัติพิเศษ Mgr/Dir
             mustChangePassword: user.mustChangePassword 
         });
     } catch (err) { res.status(500).json({ error: 'Server Error' }); }

@@ -156,6 +156,13 @@ router.get('/email-action', async (req, res) => {
         }
 
         if (action === 'APPROVE') {
+            if (booking.isExecutiveApproval) {
+                booking.status = 'Approved';
+                booking.hrApprover = headUser;
+                booking.approvalHistory.push({ action: 'HR_APPROVED', actor: headUser, note: 'ผู้อนุมัติพิเศษ (Mgr/Dir) อนุมัติผ่าน Email (อนุมัติสมบูรณ์ทันที)' });
+                await booking.save();
+                return res.send(renderHtml('✅ อนุมัติสมบูรณ์!', `คุณได้อนุมัติคำขอของ <b>${booking.username}</b> เรียบร้อยแล้ว<br>รายการได้รับอนุมัติสมบูรณ์ทันที (ไม่ต้องรอ HR อนุมัติซ้ำ)`, '#10b981'));
+            }
             booking.status = 'Pending_HR';
             booking.approvalHistory.push({ action: 'HEAD_APPROVED', actor: headUser, note: 'หัวหน้าอนุมัติผ่าน Email (One-Click)' });
             await booking.save();
@@ -327,16 +334,30 @@ router.post('/book', async (req, res) => {
             });
         }
 
-        const isDirectToHR = (tier === 'Tier2_Manager' || tier === 'Tier3_Director');
+        const isExecTier = (tier === 'Tier2_Manager' || tier === 'Tier3_Director');
         let headUsers = [];
         let initialStatus = 'Pending_HR';
         let headUsername = '';
+        let isExecutiveApproval = false;
 
-        if (!isDirectToHR) {
+        if (isExecTier) {
+            isExecutiveApproval = true;
+            headUsers = await User.find({
+                isExecutiveApprover: true,
+                username: { $ne: username },
+                status: { $ne: 'inactive' }
+            });
+            const execApproversList = headUsers.map(hu => hu.username);
+            if (execApproversList.length > 0) {
+                initialStatus = 'Pending_Head';
+                headUsername = execApproversList.join(',');
+            }
+        } else {
             headUsers = await User.find({
                 department: user.department,
                 isHeadApprover: true,
-                username: { $ne: username }
+                username: { $ne: username },
+                status: { $ne: 'inactive' }
             });
             const headApproversList = headUsers.map(hu => hu.username);
             if (headApproversList.length > 0) {
@@ -353,10 +374,13 @@ router.post('/book', async (req, res) => {
             isUrgent, urgentReason, 
             status: initialStatus,
             headApprover: headUsername,
+            isExecutiveApproval,
             approvalHistory: [{
                 action: 'CREATED',
                 actor: username,
-                note: isDirectToHR ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (ส่งตรง HR/Admin อนุมัติ)' : 'พนักงานส่งคำขอจองสิทธิ์เข้าสวนน้ำ'
+                note: isExecutiveApproval
+                    ? (initialStatus === 'Pending_Head' ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (ส่งให้ผู้อนุมัติพิเศษ Mgr/Dir)' : 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (ส่งตรง HR/Admin อนุมัติ)')
+                    : 'พนักงานส่งคำขอจองสิทธิ์เข้าสวนน้ำ'
             }]
         });
 
@@ -414,7 +438,7 @@ router.post('/book', async (req, res) => {
                             const mailOptions = {
                                 from: `"Uniform & Waterpark System" <${process.env.EMAIL_USER}>`,
                                 to: targetEmail,
-                                subject: `[รออนุมัติ] คำขอเข้าสวนน้ำจาก ${user.name} (${bookingId})`,
+                                subject: `${isExecutiveApproval ? '[รออนุมัติพิเศษ Mgr/Dir]' : '[รออนุมัติ]'} คำขอเข้าสวนน้ำจาก ${user.name} (${bookingId})`,
                                 html: `
                                     <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
                                         <div style="background-color: #1e40af; color: white; padding: 20px; text-align: center;">
@@ -547,16 +571,30 @@ router.put('/book/:id', async (req, res) => {
             });
         }
 
-        const isDirectToHR = (tier === 'Tier2_Manager' || tier === 'Tier3_Director');
+        const isExecTier = (tier === 'Tier2_Manager' || tier === 'Tier3_Director');
         let headUsers = [];
         let initialStatus = 'Pending_HR';
         let headUsername = '';
+        let isExecutiveApproval = false;
 
-        if (!isDirectToHR) {
+        if (isExecTier) {
+            isExecutiveApproval = true;
+            headUsers = await User.find({
+                isExecutiveApprover: true,
+                username: { $ne: username },
+                status: { $ne: 'inactive' }
+            });
+            const execApproversList = headUsers.map(hu => hu.username);
+            if (execApproversList.length > 0) {
+                initialStatus = 'Pending_Head';
+                headUsername = execApproversList.join(',');
+            }
+        } else {
             headUsers = await User.find({
                 department: user.department,
                 isHeadApprover: true,
-                username: { $ne: username }
+                username: { $ne: username },
+                status: { $ne: 'inactive' }
             });
             const headApproversList = headUsers.map(hu => hu.username);
             if (headApproversList.length > 0) {
@@ -574,9 +612,16 @@ router.put('/book/:id', async (req, res) => {
         booking.urgentReason = isUrgent ? urgentReason : '';
         booking.status = initialStatus;
         booking.headApprover = headUsername;
-        booking.rejectReason = ''; 
-        
-        booking.approvalHistory.push({ action: 'CREATED', actor: username, note: isDirectToHR ? 'แก้ไขคำขอและส่งใหม่ (ส่งตรง HR/Admin อนุมัติ)' : 'พนักงานแก้ไขคำขอและส่งใหม่' });
+        booking.isExecutiveApproval = isExecutiveApproval;
+        booking.rejectReason = '';
+
+        booking.approvalHistory.push({
+            action: 'CREATED',
+            actor: username,
+            note: isExecutiveApproval
+                ? (initialStatus === 'Pending_Head' ? 'แก้ไขคำขอและส่งใหม่ (ส่งให้ผู้อนุมัติพิเศษ Mgr/Dir)' : 'แก้ไขคำขอและส่งใหม่ (ส่งตรง HR/Admin อนุมัติ)')
+                : 'พนักงานแก้ไขคำขอและส่งใหม่'
+        });
 
         await booking.save();
 
@@ -630,7 +675,7 @@ router.put('/book/:id', async (req, res) => {
                             const mailOptions = {
                                 from: `"Uniform & Waterpark System" <${process.env.EMAIL_USER}>`,
                                 to: targetEmail,
-                                subject: `[รออนุมัติ] คำขอเข้าสวนน้ำ(ส่งใหม่) จาก ${user.name} (${booking.bookingId})`,
+                                subject: `${isExecutiveApproval ? '[รออนุมัติพิเศษ Mgr/Dir]' : '[รออนุมัติ]'} คำขอเข้าสวนน้ำ(ส่งใหม่) จาก ${user.name} (${booking.bookingId})`,
                                 html: `
                                     <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
                                         <div style="background-color: #1e40af; color: white; padding: 20px; text-align: center;">
@@ -827,13 +872,15 @@ router.post('/approvals/action', async (req, res) => {
                 return res.status(400).json({ error: 'ไม่อนุมัติ: มีผู้ติดตามที่บัตรประชาชนหมดอายุ กรุณาคลิก "ให้แก้ไขใหม่" แทน' });
             }
 
-            if (role === 'admin') { 
-                booking.status = 'Approved'; 
-                booking.hrApprover = adminUser; 
-                booking.approvalHistory.push({ action: 'HR_APPROVED', actor: adminUser, note: 'แอดมิน/บุคคล อนุมัติขั้นสุดท้าย' });
-            } 
-            else { 
-                booking.status = 'Pending_HR'; 
+            if (role === 'admin' || booking.isExecutiveApproval) {
+                booking.status = 'Approved';
+                booking.hrApprover = adminUser;
+                const approveNote = (booking.isExecutiveApproval && role !== 'admin')
+                    ? 'ผู้อนุมัติพิเศษ (Mgr/Dir) อนุมัติสมบูรณ์ทันที'
+                    : 'แอดมิน/บุคคล อนุมัติขั้นสุดท้าย';
+                booking.approvalHistory.push({ action: 'HR_APPROVED', actor: adminUser, note: approveNote });
+            } else {
+                booking.status = 'Pending_HR';
                 booking.approvalHistory.push({ action: 'HEAD_APPROVED', actor: adminUser, note: 'หัวหน้าแผนกตรวจสอบและอนุมัติแล้ว' });
             }
         }

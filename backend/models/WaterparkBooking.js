@@ -56,6 +56,7 @@ const waterparkBookingSchema = new mongoose.Schema({
     },
     headApprover: { type: String, default: '' }, 
     hrApprover: { type: String, default: '' },   
+    isExecutiveApproval: { type: Boolean, default: false },
     rejectReason: { type: String, default: '' },
     
     // 💡 ฟิลด์เก็บประวัติแบบ Array

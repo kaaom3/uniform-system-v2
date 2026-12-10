@@ -22,6 +22,7 @@ router.post('/login', async (req, res) => {
             department: user.department, 
             role: user.role, 
             isHeadApprover: user.isHeadApprover, 
+            isExecutiveApprover: user.isExecutiveApprover === true,
             mustChangePassword: user.mustChangePassword 
         });
     } catch (err) {
@@ -56,6 +57,7 @@ router.post('/bind', async (req, res) => {
             department: user.department, 
             role: user.role, 
             isHeadApprover: user.isHeadApprover, 
+            isExecutiveApprover: user.isExecutiveApprover === true,
             mustChangePassword: user.mustChangePassword 
         });
     } catch (err) {
