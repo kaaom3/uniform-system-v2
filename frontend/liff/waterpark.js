@@ -173,7 +173,7 @@ function setupUIByTier() {
     } else {
         if (WPState.tier === 'Tier1_Staff') {
             if(note) note.textContent = WPState.regUnlocked ? 'ระบบเปิดให้แก้ไขญาติได้ กรุณาเพิ่มรายชื่อที่แผงด้านล่างก่อนจอง (สูงสุด 8 คน)' : 'หากต้องการเพิ่มบุคคลภายนอก สามารถเพิ่มได้ที่ฟอร์มด้านขวา (ลด 50%)';
-        } else if (WPState.tier === 'Tier2_Manager') {
+        } else if (WPState.tier === 'Tier2_Asst' || WPState.tier === 'Tier2_Manager') {
             if(note) note.textContent = 'สามารถพิมพ์ชื่อเพื่อใช้โควต้าฟรี หรือกดปุ่มลด 50% หากไม่ต้องการหักโควต้า';
         } else if (WPState.tier === 'Tier3_Director') {
             if(note) note.textContent = 'สิทธิ์จองฟรีไม่จำกัดจำนวน';
@@ -213,7 +213,7 @@ function setupUIByTier() {
         document.getElementById('wp-relative-panel')?.classList.add('hidden');
         document.getElementById('nav-tab-relatives')?.classList.add('hidden');
         
-        if (WPState.tier === 'Tier2_Manager') {
+        if (WPState.tier === 'Tier2_Asst' || WPState.tier === 'Tier2_Manager') {
             
             if(btnDiscount) { btnDiscount.classList.remove('hidden'); btnDiscount.classList.add('flex'); }
         } else if (WPState.tier === 'Tier3_Director') {

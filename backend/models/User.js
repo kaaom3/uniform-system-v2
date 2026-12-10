@@ -16,7 +16,7 @@ const userSchema = new mongoose.Schema({
     // ระดับสิทธิ์สวนน้ำ
     positionLevel: { 
         type: String, 
-        enum: ['Tier1_Staff', 'Tier2_Manager', 'Tier3_Director'], 
+        enum: ['Tier1_Staff', 'Tier2_Asst', 'Tier2_Manager', 'Tier3_Director'], 
         default: 'Tier1_Staff' 
     },
     // สิทธิ์การเป็นหัวหน้าผู้อนุมัติประจำแผนก (สวนน้ำ)

@@ -1708,7 +1708,8 @@ function renderUsersTable() {
             const roleBadge = user.role === 'admin' ? '<span class="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border border-indigo-200">Admin</span>' : '<span class="bg-slate-100 text-slate-600 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border border-slate-200">User</span>';
             
             let tierText = 'Tier 1 (Staff)'; let tierColor = 'bg-slate-100 text-slate-700';
-            if (user.positionLevel === 'Tier2_Manager') { tierText = 'Tier 2 (Mgr)'; tierColor = 'bg-blue-100 text-blue-700'; } 
+            if (user.positionLevel === 'Tier2_Asst') { tierText = 'Tier 2 (Asst)'; tierColor = 'bg-cyan-100 text-cyan-700'; }
+            else if (user.positionLevel === 'Tier2_Manager') { tierText = 'Tier 2 (Mgr)'; tierColor = 'bg-blue-100 text-blue-700'; }
             else if (user.positionLevel === 'Tier3_Director') { tierText = 'Tier 3 (Dir)'; tierColor = 'bg-purple-100 text-purple-700'; }
             
             const headBadge = user.isHeadApprover ? `<span class="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-[10px] font-bold border border-yellow-300">มีสิทธิ์อนุมัติ</span>` : `<span class="text-slate-400 text-[10px]">-</span>`;

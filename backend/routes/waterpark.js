@@ -19,8 +19,9 @@ const OAuth2 = google.auth.OAuth2;
 
 const tierMaxFree = {
     'Tier1_Staff': 4,
+    'Tier2_Asst': 5,
     'Tier2_Manager': 5,
-    'Tier3_Director': 999999 
+    'Tier3_Director': 999999
 };
 
 // 💡 1. ฟังก์ชันช่วยสร้างและแปลงหน้าตาอีเมลเป็น Raw Data (เพื่อให้ API ของ Google อ่านเข้าใจ)
@@ -326,18 +327,22 @@ router.post('/book', async (req, res) => {
             });
         }
 
-        const headUsers = await User.find({ department: user.department, isHeadApprover: true });
+        const isDirectToHR = (tier === 'Tier2_Manager' || tier === 'Tier3_Director');
+        let headUsers = [];
         let initialStatus = 'Pending_HR';
-        let headApproversList = [];
-        
-        headUsers.forEach(hu => {
-            headApproversList.push(hu.username);
-        });
-
         let headUsername = '';
-        if (headApproversList.length > 0) {
-            initialStatus = 'Pending_Head';
-            headUsername = headApproversList.join(','); 
+
+        if (!isDirectToHR) {
+            headUsers = await User.find({
+                department: user.department,
+                isHeadApprover: true,
+                username: { $ne: username }
+            });
+            const headApproversList = headUsers.map(hu => hu.username);
+            if (headApproversList.length > 0) {
+                initialStatus = 'Pending_Head';
+                headUsername = headApproversList.join(',');
+            }
         }
 
         const bookingId = 'WP-' + Math.random().toString(36).substr(2, 8).toUpperCase();
@@ -351,7 +356,7 @@ router.post('/book', async (req, res) => {
             approvalHistory: [{
                 action: 'CREATED',
                 actor: username,
-                note: 'พนักงานส่งคำขอจองสิทธิ์เข้าสวนน้ำ'
+                note: isDirectToHR ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (ส่งตรง HR/Admin อนุมัติ)' : 'พนักงานส่งคำขอจองสิทธิ์เข้าสวนน้ำ'
             }]
         });
 
@@ -542,14 +547,22 @@ router.put('/book/:id', async (req, res) => {
             });
         }
 
-        const headUsers = await User.find({ department: user.department, isHeadApprover: true });
+        const isDirectToHR = (tier === 'Tier2_Manager' || tier === 'Tier3_Director');
+        let headUsers = [];
         let initialStatus = 'Pending_HR';
-        let headApproversList = [];
-        headUsers.forEach(hu => headApproversList.push(hu.username));
         let headUsername = '';
-        if (headApproversList.length > 0) {
-            initialStatus = 'Pending_Head';
-            headUsername = headApproversList.join(','); 
+
+        if (!isDirectToHR) {
+            headUsers = await User.find({
+                department: user.department,
+                isHeadApprover: true,
+                username: { $ne: username }
+            });
+            const headApproversList = headUsers.map(hu => hu.username);
+            if (headApproversList.length > 0) {
+                initialStatus = 'Pending_Head';
+                headUsername = headApproversList.join(',');
+            }
         }
 
         booking.visitDate = visitDate;
@@ -563,7 +576,7 @@ router.put('/book/:id', async (req, res) => {
         booking.headApprover = headUsername;
         booking.rejectReason = ''; 
         
-        booking.approvalHistory.push({ action: 'CREATED', actor: username, note: 'พนักงานแก้ไขคำขอและส่งใหม่' });
+        booking.approvalHistory.push({ action: 'CREATED', actor: username, note: isDirectToHR ? 'แก้ไขคำขอและส่งใหม่ (ส่งตรง HR/Admin อนุมัติ)' : 'พนักงานแก้ไขคำขอและส่งใหม่' });
 
         await booking.save();
 
