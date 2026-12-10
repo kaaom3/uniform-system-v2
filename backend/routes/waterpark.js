@@ -155,6 +155,13 @@ router.get('/email-action', async (req, res) => {
             return res.send(renderHtml('⚠️ ทำรายการไปแล้ว', 'รายการนี้ได้รับการตรวจสอบไปเรียบร้อยแล้ว ไม่สามารถทำซ้ำได้', '#f59e0b'));
         }
 
+        if (booking.isExecutiveApproval) {
+            const execActor = await User.findOne({ username: headUser }).lean();
+            if (!execActor || !execActor.isExecutiveApprover || execActor.username === booking.username) {
+                return res.send(renderHtml('⛔ ไม่มีสิทธิ์อนุมัติ', 'รายการของ Manager/Director สามารถดำเนินการได้เฉพาะ "ผู้อนุมัติพิเศษ" เท่านั้น', '#ef4444'));
+            }
+        }
+
         if (action === 'APPROVE') {
             if (booking.isExecutiveApproval) {
                 booking.status = 'Approved';
@@ -342,16 +349,13 @@ router.post('/book', async (req, res) => {
 
         if (isExecTier) {
             isExecutiveApproval = true;
+            initialStatus = 'Pending_Head';
             headUsers = await User.find({
                 isExecutiveApprover: true,
                 username: { $ne: username },
                 status: { $ne: 'inactive' }
             });
-            const execApproversList = headUsers.map(hu => hu.username);
-            if (execApproversList.length > 0) {
-                initialStatus = 'Pending_Head';
-                headUsername = execApproversList.join(',');
-            }
+            headUsername = headUsers.map(hu => hu.username).join(',');
         } else {
             headUsers = await User.find({
                 department: user.department,
@@ -579,16 +583,13 @@ router.put('/book/:id', async (req, res) => {
 
         if (isExecTier) {
             isExecutiveApproval = true;
+            initialStatus = 'Pending_Head';
             headUsers = await User.find({
                 isExecutiveApprover: true,
                 username: { $ne: username },
                 status: { $ne: 'inactive' }
             });
-            const execApproversList = headUsers.map(hu => hu.username);
-            if (execApproversList.length > 0) {
-                initialStatus = 'Pending_Head';
-                headUsername = execApproversList.join(',');
-            }
+            headUsername = headUsers.map(hu => hu.username).join(',');
         } else {
             headUsers = await User.find({
                 department: user.department,
@@ -799,9 +800,15 @@ router.get('/approvals/pending', async (req, res) => {
         
         if (role === 'admin') {
             query.status = { $in: ['Pending_Head', 'Pending_HR'] };
-        } else { 
-            query.status = 'Pending_Head'; 
-            query.headApprover = { $regex: new RegExp(`\\b${username}\\b`) };
+        } else {
+            const actorDoc = await User.findOne({ username }).lean();
+            const orConds = [
+                { status: 'Pending_Head', headApprover: { $regex: new RegExp(`\\b${username}\\b`) } }
+            ];
+            if (actorDoc && actorDoc.isExecutiveApprover) {
+                orConds.push({ status: 'Pending_Head', isExecutiveApproval: true, username: { $ne: username } });
+            }
+            query.$or = orConds;
         }
 
         const bookings = await WaterparkBooking.find(query).sort({ createdAt: 1 }).lean();
@@ -842,6 +849,16 @@ router.post('/approvals/action', async (req, res) => {
         const booking = await WaterparkBooking.findById(bookingId);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
 
+        if (booking.isExecutiveApproval) {
+            const actorUser = await User.findOne({ username: adminUser }).lean();
+            if (!actorUser || !actorUser.isExecutiveApprover) {
+                return res.status(403).json({ error: 'รายการของ Manager/Director อนุมัติได้เฉพาะ "ผู้อนุมัติพิเศษ" เท่านั้น (Admin/HR ดูได้อย่างเดียว)' });
+            }
+            if (actorUser.username === booking.username) {
+                return res.status(403).json({ error: 'ไม่สามารถอนุมัติคำขอของตนเองได้' });
+            }
+        }
+
         if (action === 'REJECT') {
             booking.status = 'Rejected';
             booking.rejectReason = `ปฏิเสธโดย ${adminUser}: ${reason}`;
@@ -875,7 +892,7 @@ router.post('/approvals/action', async (req, res) => {
             if (role === 'admin' || booking.isExecutiveApproval) {
                 booking.status = 'Approved';
                 booking.hrApprover = adminUser;
-                const approveNote = (booking.isExecutiveApproval && role !== 'admin')
+                const approveNote = booking.isExecutiveApproval
                     ? 'ผู้อนุมัติพิเศษ (Mgr/Dir) อนุมัติสมบูรณ์ทันที'
                     : 'แอดมิน/บุคคล อนุมัติขั้นสุดท้าย';
                 booking.approvalHistory.push({ action: 'HR_APPROVED', actor: adminUser, note: approveNote });
@@ -895,6 +912,16 @@ router.post('/approvals/return', async (req, res) => {
         const { bookingId, reason, adminUser } = req.body;
         const booking = await WaterparkBooking.findById(bookingId);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
+
+        if (booking.isExecutiveApproval) {
+            const actorUser = await User.findOne({ username: adminUser }).lean();
+            if (!actorUser || !actorUser.isExecutiveApprover) {
+                return res.status(403).json({ error: 'รายการของ Manager/Director จัดการได้เฉพาะ "ผู้อนุมัติพิเศษ" เท่านั้น (Admin/HR ดูได้อย่างเดียว)' });
+            }
+            if (actorUser.username === booking.username) {
+                return res.status(403).json({ error: 'ไม่สามารถจัดการคำขอของตนเองได้' });
+            }
+        }
 
         booking.status = 'Returned';
         booking.rejectReason = `ให้แก้ไขใหม่โดย ${adminUser}: ${reason || 'ข้อมูลไม่ถูกต้อง'}`;

@@ -368,17 +368,22 @@ async function loadWaterparkApprovals() {
             
             const today = new Date(); today.setHours(0,0,0,0); 
             const visitDateObj = new Date(req.visitDate); visitDateObj.setHours(0,0,0,0); 
-            const isEditable = visitDateObj > today && AppState.currentUser.role === 'admin';
+            const isEditable = visitDateObj > today && AppState.currentUser.role === 'admin' && !req.isExecutiveApproval;
             
             const hasExpired = req.guests.some(g => g.isExpired);
             const urgentBadge = req.isUrgent ? `<span class="px-2 py-0.5 text-[9px] font-bold rounded-lg bg-red-100 text-red-700 border border-red-200 shadow-sm animate-pulse whitespace-nowrap ml-2">[ด่วนพิเศษ]</span>` : '';
 
             // 💡 แก้ไขลอจิกการมองเห็นปุ่มอนุมัติ
             let canApprove = false;
-            if (AppState.currentUser.role === 'admin') {
+            if (req.isExecutiveApproval) {
+                // รายการ Mgr/Dir: อนุมัติได้เฉพาะ "ผู้อนุมัติพิเศษ" เท่านั้น (Admin/HR ดูได้อย่างเดียว)
+                if (req.status === 'Pending_Head' && AppState.currentUser.isExecutiveApprover && req.username !== AppState.currentUser.username) {
+                    canApprove = true;
+                }
+            } else if (AppState.currentUser.role === 'admin') {
                 canApprove = true; // Admin จัดการได้ทุกสเต็ป และแก้ไขข้ามสเต็ปได้
             } else if (req.status === 'Pending_Head' && req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username)) {
-                canApprove = true; // ผู้อนุมัติที่ถูกระบุชื่อ (รวมผู้อนุมัติพิเศษ Mgr/Dir)
+                canApprove = true;
             } else if (req.status === 'Pending_Head' && AppState.currentUser.isHeadApprover && req.department === AppState.currentUser.department) {
                 canApprove = true; // หัวหน้าแผนกจัดการได้เฉพาะแผนกตัวเองที่อยู่ในสเต็ปแรก
             }
@@ -406,8 +411,10 @@ async function loadWaterparkApprovals() {
                         <div class="flex justify-center">${returnBtn}</div>
                     </div>
                 `;
-            } else { 
-                actionButtons = `<span class="text-[10px] text-slate-400">รอตามสเต็ป</span>`; 
+            } else if (req.isExecutiveApproval) {
+                actionButtons = `<span class="inline-block px-2 py-1 text-[10px] font-bold rounded-lg bg-purple-50 text-purple-600 border border-purple-200 whitespace-nowrap">👁️ ดูอย่างเดียว (รอผู้อนุมัติพิเศษ)</span>`;
+            } else {
+                actionButtons = `<span class="text-[10px] text-slate-400">รอตามสเต็ป</span>`;
             }
 
             const accordionId = `admin-wp-accordion-${req._id}`; 

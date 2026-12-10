@@ -219,7 +219,11 @@ function renderWaterparkDashboardWidget(requests) {
         let actionButtons = '';
         let canApprove = false;
         
-        if (AppState.currentUser.role === 'admin') {
+        if (req.isExecutiveApproval) {
+            if (req.status === 'Pending_Head' && AppState.currentUser.isExecutiveApprover && req.username !== AppState.currentUser.username) {
+                canApprove = true;
+            }
+        } else if (AppState.currentUser.role === 'admin') {
             if (req.status === 'Pending_HR') canApprove = true;
             if (req.status === 'Pending_Head' && req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username)) canApprove = true;
         } else {
@@ -233,6 +237,8 @@ function renderWaterparkDashboardWidget(requests) {
                     <button class="wp-approve-btn flex-1 bg-gradient-to-r from-vana-pink to-vana-orange hover:from-cyan-400 hover:to-blue-400 text-white text-xs font-black py-2 px-3 rounded-lg shadow-[0_0_10px_rgba(6,182,212,0.4)] transition-all transform hover:-translate-y-0.5" data-id="${req._id}">อนุมัติ</button>
                 </div>
             `;
+        } else if (req.status === 'Pending_Head' && req.isExecutiveApproval) {
+            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-purple-700 font-bold bg-purple-100 px-2 py-1.5 rounded border border-purple-200 inline-block w-full">👁️ ดูอย่างเดียว (รอผู้อนุมัติพิเศษ)</span></div>`;
         } else if (req.status === 'Pending_Head') {
             actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-amber-300 font-bold bg-amber-500/20 px-2 py-1.5 rounded border border-amber-500/30 inline-block w-full">⏳ รอหัวหน้าพิจารณา</span></div>`;
         }
