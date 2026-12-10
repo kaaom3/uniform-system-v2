@@ -238,7 +238,7 @@ function renderWaterparkDashboardWidget(requests) {
                 </div>
             `;
         } else if (req.status === 'Pending_Head' && req.isExecutiveApproval) {
-            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-purple-700 font-bold bg-purple-100 px-2 py-1.5 rounded border border-purple-200 inline-block w-full">👁️ ดูอย่างเดียว (รอผู้อนุมัติพิเศษ)</span></div>`;
+            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-sky-700 font-bold bg-sky-50 px-2 py-1.5 rounded border border-sky-200 inline-block w-full">⏳ รอผู้บริหารพิจารณา</span></div>`;
         } else if (req.status === 'Pending_Head') {
             actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-amber-300 font-bold bg-amber-500/20 px-2 py-1.5 rounded border border-amber-500/30 inline-block w-full">⏳ รอหัวหน้าพิจารณา</span></div>`;
         }

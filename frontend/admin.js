@@ -368,7 +368,7 @@ async function loadWaterparkApprovals() {
             
             const today = new Date(); today.setHours(0,0,0,0); 
             const visitDateObj = new Date(req.visitDate); visitDateObj.setHours(0,0,0,0); 
-            const isEditable = visitDateObj > today && AppState.currentUser.role === 'admin' && !req.isExecutiveApproval;
+            const isEditable = visitDateObj > today && AppState.currentUser.role === 'admin' && !req.isExecutiveApproval && req.status !== 'Pending_Head';
             
             const hasExpired = req.guests.some(g => g.isExpired);
             const urgentBadge = req.isUrgent ? `<span class="px-2 py-0.5 text-[9px] font-bold rounded-lg bg-red-100 text-red-700 border border-red-200 shadow-sm animate-pulse whitespace-nowrap ml-2">[ด่วนพิเศษ]</span>` : '';
@@ -376,22 +376,24 @@ async function loadWaterparkApprovals() {
             // 💡 แก้ไขลอจิกการมองเห็นปุ่มอนุมัติ
             let canApprove = false;
             if (req.isExecutiveApproval) {
-                // รายการ Mgr/Dir: อนุมัติได้เฉพาะ "ผู้อนุมัติพิเศษ" เท่านั้น (Admin/HR ดูได้อย่างเดียว)
+                // รายการ Mgr/Dir: อนุมัติได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น (Admin/HR ดูได้อย่างเดียว)
                 if (req.status === 'Pending_Head' && AppState.currentUser.isExecutiveApprover && req.username !== AppState.currentUser.username) {
                     canApprove = true;
                 }
-            } else if (AppState.currentUser.role === 'admin') {
-                canApprove = true; // Admin จัดการได้ทุกสเต็ป และแก้ไขข้ามสเต็ปได้
-            } else if (req.status === 'Pending_Head' && req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username)) {
-                canApprove = true;
-            } else if (req.status === 'Pending_Head' && AppState.currentUser.isHeadApprover && req.department === AppState.currentUser.department) {
-                canApprove = true; // หัวหน้าแผนกจัดการได้เฉพาะแผนกตัวเองที่อยู่ในสเต็ปแรก
+            } else if (req.status === 'Pending_HR') {
+                // ขั้นที่ 2: หัวหน้าอนุมัติแล้ว -> HR/Admin กดอนุมัติได้
+                if (AppState.currentUser.role === 'admin') canApprove = true;
+            } else if (req.status === 'Pending_Head') {
+                // ขั้นที่ 1: รอหัวหน้าแผนกอนุมัติก่อน (HR/Admin ทั่วไปยังกดอนุมัติไม่ได้)
+                const isAssignedHead = req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username);
+                const isDeptHead = AppState.currentUser.isHeadApprover && req.department === AppState.currentUser.department && req.username !== AppState.currentUser.username;
+                if (isAssignedHead || isDeptHead) canApprove = true;
             }
 
             let statusBadge = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-orange-100 text-orange-800 border border-orange-200 whitespace-nowrap">รอ HR อนุมัติ</span>';
             if (req.status === 'Pending_Head') {
                 statusBadge = req.isExecutiveApproval
-                    ? '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-purple-100 text-purple-800 border border-purple-200 whitespace-nowrap">รอผู้อนุมัติพิเศษ</span>'
+                    ? '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-sky-100 text-sky-700 border border-sky-200 whitespace-nowrap">รอผู้บริหารอนุมัติ</span>'
                     : '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-800 border border-yellow-200 whitespace-nowrap">รอหัวหน้า</span>';
             }
             let actionButtons = '';
@@ -412,7 +414,9 @@ async function loadWaterparkApprovals() {
                     </div>
                 `;
             } else if (req.isExecutiveApproval) {
-                actionButtons = `<span class="inline-block px-2 py-1 text-[10px] font-bold rounded-lg bg-purple-50 text-purple-600 border border-purple-200 whitespace-nowrap">👁️ ดูอย่างเดียว (รอผู้อนุมัติพิเศษ)</span>`;
+                actionButtons = `<span class="inline-block px-2.5 py-1 text-[10px] font-bold rounded-lg bg-slate-100 text-slate-500 border border-slate-200 whitespace-nowrap">รอผู้บริหารอนุมัติ</span>`;
+            } else if (req.status === 'Pending_Head') {
+                actionButtons = `<span class="inline-block px-2.5 py-1 text-[10px] font-bold rounded-lg bg-slate-100 text-slate-500 border border-slate-200 whitespace-nowrap">รอหัวหน้าอนุมัติ</span>`;
             } else {
                 actionButtons = `<span class="text-[10px] text-slate-400">รอตามสเต็ป</span>`;
             }
@@ -1728,7 +1732,7 @@ function renderUsersTable() {
             
             const approverBadges = [];
             if (user.isHeadApprover) approverBadges.push('<span class="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-[10px] font-bold border border-yellow-300">หัวหน้าแผนก</span>');
-            if (user.isExecutiveApprover) approverBadges.push('<span class="bg-purple-100 text-purple-800 px-2 py-0.5 rounded text-[10px] font-bold border border-purple-300">อนุมัติ Mgr/Dir</span>');
+            if (user.isExecutiveApprover) approverBadges.push('<span class="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded text-[10px] font-bold border border-indigo-200">อนุมัติ Mgr/Dir</span>');
             const headBadge = approverBadges.length > 0 ? `<div class="flex flex-col items-center gap-1">${approverBadges.join('')}</div>` : `<span class="text-slate-400 text-[10px]">-</span>`;
             const regUnlockedBadge = user.waterparkRegUnlocked ? '<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-200">เปิด</span>' : '<span class="bg-slate-100 text-slate-400 px-2 py-0.5 rounded text-[10px] font-bold border border-slate-200">ปิด</span>';
             const emailHtml = user.email ? `<p class="text-[10px] text-slate-500 mt-0.5">Email: ${user.email}</p>` : `<p class="text-[10px] text-slate-400 mt-0.5 italic">ไม่มีอีเมล</p>`;

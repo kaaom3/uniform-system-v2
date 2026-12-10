@@ -140,7 +140,7 @@ function renderLatestStatus(bookings) {
     const d = new Date(activeBooking.visitDate).toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
     
     let statusHtml = '';
-    if (activeBooking.status === 'Pending_Head') statusHtml = activeBooking.isExecutiveApproval ? '<span class="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-purple-100 text-purple-700 border border-purple-200 shadow-sm">รอผู้อนุมัติพิเศษ</span>' : '<span class="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-700 border border-yellow-200 shadow-sm">รอหัวหน้าแผนก</span>';
+    if (activeBooking.status === 'Pending_Head') statusHtml = activeBooking.isExecutiveApproval ? '<span class="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-sky-100 text-sky-700 border border-sky-200 shadow-sm">รอผู้บริหารอนุมัติ</span>' : '<span class="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-700 border border-yellow-200 shadow-sm">รอหัวหน้าแผนก</span>';
     else if (activeBooking.status === 'Pending_HR') statusHtml = '<span class="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-orange-100 text-orange-700 border border-orange-200 shadow-sm">รอ HR อนุมัติ</span>';
     else if (activeBooking.status === 'Approved') statusHtml = '<span class="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-emerald-100 text-emerald-700 border border-emerald-200 shadow-sm">อนุมัติแล้ว</span>';
 
@@ -459,7 +459,7 @@ function renderHistory(bookings) {
         
         const isCancelable = (b.status === 'Pending_Head' || b.status === 'Pending_HR' || b.status === 'Returned');
 
-        if (b.status === 'Pending_Head') statusHtml = b.isExecutiveApproval ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-purple-100 text-purple-700 border border-purple-200 shadow-sm">รอผู้อนุมัติพิเศษ</span>' : '<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-700 border border-yellow-200 shadow-sm">รอหัวหน้าอนุมัติ</span>';
+        if (b.status === 'Pending_Head') statusHtml = b.isExecutiveApproval ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-sky-100 text-sky-700 border border-sky-200 shadow-sm">รอผู้บริหารอนุมัติ</span>' : '<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-700 border border-yellow-200 shadow-sm">รอหัวหน้าอนุมัติ</span>';
         else if (b.status === 'Pending_HR') statusHtml = '<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-orange-100 text-orange-700 border border-orange-200 shadow-sm">รอ HR อนุมัติ</span>';
         else if (b.status === 'Approved') statusHtml = '<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-emerald-100 text-emerald-700 border border-emerald-200 shadow-sm">อนุมัติเรียบร้อย</span>';
         else if (b.status === 'Rejected') statusHtml = `<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-rose-500/20 text-rose-700 border border-rose-200">ไม่อนุมัติ</span>`;

@@ -158,7 +158,7 @@ router.get('/email-action', async (req, res) => {
         if (booking.isExecutiveApproval) {
             const execActor = await User.findOne({ username: headUser }).lean();
             if (!execActor || !execActor.isExecutiveApprover || execActor.username === booking.username) {
-                return res.send(renderHtml('⛔ ไม่มีสิทธิ์อนุมัติ', 'รายการของ Manager/Director สามารถดำเนินการได้เฉพาะ "ผู้อนุมัติพิเศษ" เท่านั้น', '#ef4444'));
+                return res.send(renderHtml('⛔ ไม่มีสิทธิ์อนุมัติ', 'รายการของ Manager/Director สามารถดำเนินการได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น', '#ef4444'));
             }
         }
 
@@ -166,7 +166,7 @@ router.get('/email-action', async (req, res) => {
             if (booking.isExecutiveApproval) {
                 booking.status = 'Approved';
                 booking.hrApprover = headUser;
-                booking.approvalHistory.push({ action: 'HR_APPROVED', actor: headUser, note: 'ผู้อนุมัติพิเศษ (Mgr/Dir) อนุมัติผ่าน Email (อนุมัติสมบูรณ์ทันที)' });
+                booking.approvalHistory.push({ action: 'HR_APPROVED', actor: headUser, note: 'ผู้บริหารอนุมัติผ่าน Email (อนุมัติสมบูรณ์ทันที)' });
                 await booking.save();
                 return res.send(renderHtml('✅ อนุมัติสมบูรณ์!', `คุณได้อนุมัติคำขอของ <b>${booking.username}</b> เรียบร้อยแล้ว<br>รายการได้รับอนุมัติสมบูรณ์ทันที (ไม่ต้องรอ HR อนุมัติซ้ำ)`, '#10b981'));
             }
@@ -383,7 +383,7 @@ router.post('/book', async (req, res) => {
                 action: 'CREATED',
                 actor: username,
                 note: isExecutiveApproval
-                    ? (initialStatus === 'Pending_Head' ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (ส่งให้ผู้อนุมัติพิเศษ Mgr/Dir)' : 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (ส่งตรง HR/Admin อนุมัติ)')
+                    ? (initialStatus === 'Pending_Head' ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (รอผู้บริหารอนุมัติ)' : 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (ส่งตรง HR/Admin อนุมัติ)')
                     : 'พนักงานส่งคำขอจองสิทธิ์เข้าสวนน้ำ'
             }]
         });
@@ -442,7 +442,7 @@ router.post('/book', async (req, res) => {
                             const mailOptions = {
                                 from: `"Uniform & Waterpark System" <${process.env.EMAIL_USER}>`,
                                 to: targetEmail,
-                                subject: `${isExecutiveApproval ? '[รออนุมัติพิเศษ Mgr/Dir]' : '[รออนุมัติ]'} คำขอเข้าสวนน้ำจาก ${user.name} (${bookingId})`,
+                                subject: `${isExecutiveApproval ? '[รออนุมัติ - ระดับผู้บริหาร]' : '[รออนุมัติ]'} คำขอเข้าสวนน้ำจาก ${user.name} (${bookingId})`,
                                 html: `
                                     <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
                                         <div style="background-color: #1e40af; color: white; padding: 20px; text-align: center;">
@@ -620,7 +620,7 @@ router.put('/book/:id', async (req, res) => {
             action: 'CREATED',
             actor: username,
             note: isExecutiveApproval
-                ? (initialStatus === 'Pending_Head' ? 'แก้ไขคำขอและส่งใหม่ (ส่งให้ผู้อนุมัติพิเศษ Mgr/Dir)' : 'แก้ไขคำขอและส่งใหม่ (ส่งตรง HR/Admin อนุมัติ)')
+                ? (initialStatus === 'Pending_Head' ? 'แก้ไขคำขอและส่งใหม่ (รอผู้บริหารอนุมัติ)' : 'แก้ไขคำขอและส่งใหม่ (ส่งตรง HR/Admin อนุมัติ)')
                 : 'พนักงานแก้ไขคำขอและส่งใหม่'
         });
 
@@ -676,7 +676,7 @@ router.put('/book/:id', async (req, res) => {
                             const mailOptions = {
                                 from: `"Uniform & Waterpark System" <${process.env.EMAIL_USER}>`,
                                 to: targetEmail,
-                                subject: `${isExecutiveApproval ? '[รออนุมัติพิเศษ Mgr/Dir]' : '[รออนุมัติ]'} คำขอเข้าสวนน้ำ(ส่งใหม่) จาก ${user.name} (${booking.bookingId})`,
+                                subject: `${isExecutiveApproval ? '[รออนุมัติ - ระดับผู้บริหาร]' : '[รออนุมัติ]'} คำขอเข้าสวนน้ำ(ส่งใหม่) จาก ${user.name} (${booking.bookingId})`,
                                 html: `
                                     <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
                                         <div style="background-color: #1e40af; color: white; padding: 20px; text-align: center;">
@@ -852,10 +852,26 @@ router.post('/approvals/action', async (req, res) => {
         if (booking.isExecutiveApproval) {
             const actorUser = await User.findOne({ username: adminUser }).lean();
             if (!actorUser || !actorUser.isExecutiveApprover) {
-                return res.status(403).json({ error: 'รายการของ Manager/Director อนุมัติได้เฉพาะ "ผู้อนุมัติพิเศษ" เท่านั้น (Admin/HR ดูได้อย่างเดียว)' });
+                return res.status(403).json({ error: 'รายการของ Manager/Director อนุมัติได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น' });
             }
             if (actorUser.username === booking.username) {
                 return res.status(403).json({ error: 'ไม่สามารถอนุมัติคำขอของตนเองได้' });
+            }
+        } else if (booking.status === 'Pending_Head') {
+            const assignedHeads = (booking.headApprover || '').split(',').map(s => s.trim()).filter(Boolean);
+            const isAssignedHead = assignedHeads.includes(adminUser);
+            let isDeptHead = false;
+            if (!isAssignedHead) {
+                const [actorUser, reqUser] = await Promise.all([
+                    User.findOne({ username: adminUser }).lean(),
+                    User.findOne({ username: booking.username }).lean()
+                ]);
+                if (actorUser && reqUser && actorUser.isHeadApprover && actorUser.department === reqUser.department && actorUser.username !== booking.username) {
+                    isDeptHead = true;
+                }
+            }
+            if (!isAssignedHead && !isDeptHead) {
+                return res.status(403).json({ error: 'ต้องรอหัวหน้าแผนกอนุมัติก่อน HR/Admin จึงจะสามารถอนุมัติได้' });
             }
         }
 
@@ -893,7 +909,7 @@ router.post('/approvals/action', async (req, res) => {
                 booking.status = 'Approved';
                 booking.hrApprover = adminUser;
                 const approveNote = booking.isExecutiveApproval
-                    ? 'ผู้อนุมัติพิเศษ (Mgr/Dir) อนุมัติสมบูรณ์ทันที'
+                    ? 'ผู้บริหารอนุมัติสมบูรณ์ทันที'
                     : 'แอดมิน/บุคคล อนุมัติขั้นสุดท้าย';
                 booking.approvalHistory.push({ action: 'HR_APPROVED', actor: adminUser, note: approveNote });
             } else {
@@ -916,10 +932,26 @@ router.post('/approvals/return', async (req, res) => {
         if (booking.isExecutiveApproval) {
             const actorUser = await User.findOne({ username: adminUser }).lean();
             if (!actorUser || !actorUser.isExecutiveApprover) {
-                return res.status(403).json({ error: 'รายการของ Manager/Director จัดการได้เฉพาะ "ผู้อนุมัติพิเศษ" เท่านั้น (Admin/HR ดูได้อย่างเดียว)' });
+                return res.status(403).json({ error: 'รายการของ Manager/Director จัดการได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น' });
             }
             if (actorUser.username === booking.username) {
                 return res.status(403).json({ error: 'ไม่สามารถจัดการคำขอของตนเองได้' });
+            }
+        } else if (booking.status === 'Pending_Head') {
+            const assignedHeads = (booking.headApprover || '').split(',').map(s => s.trim()).filter(Boolean);
+            const isAssignedHead = assignedHeads.includes(adminUser);
+            let isDeptHead = false;
+            if (!isAssignedHead) {
+                const [actorUser, reqUser] = await Promise.all([
+                    User.findOne({ username: adminUser }).lean(),
+                    User.findOne({ username: booking.username }).lean()
+                ]);
+                if (actorUser && reqUser && actorUser.isHeadApprover && actorUser.department === reqUser.department && actorUser.username !== booking.username) {
+                    isDeptHead = true;
+                }
+            }
+            if (!isAssignedHead && !isDeptHead) {
+                return res.status(403).json({ error: 'ต้องรอหัวหน้าแผนกพิจารณาก่อน HR/Admin จึงจะดำเนินการได้' });
             }
         }
 
