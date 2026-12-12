@@ -188,6 +188,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
 async function apiCall(endpoint, method = 'GET', body = null) {
     const options = { method, headers: {} };
+    const authToken = AppState.currentUser?.token || (() => { try { return JSON.parse(sessionStorage.getItem('currentUser') || 'null')?.token; } catch (_) { return ''; } })();
+    if (authToken) {
+        options.headers['Authorization'] = `Bearer ${authToken}`;
+    }
     if (body) {
         if (body instanceof FormData) {
             options.body = body;
@@ -689,9 +693,6 @@ async function fetchDailyWaterparkReport(overrideDate) {
         container.innerHTML = html;
     } catch (err) { 
         showNotification(err.message, 'error'); 
-    } finally {
-        fetchBtn.disabled = false; 
-        fetchBtn.innerHTML = `เรียกดูข้อมูล`; 
     }
 }
 
@@ -1151,7 +1152,7 @@ function initStockSearchUI() {
 
 function applyStockFilters() {
     let filtered = AppState.masterStock;
-    if (AppState.stockFilterMode === 'LOW') filtered = filtered.filter(item => item.newStock <= (item.lowStockThreshold || 5));
+    if (AppState.stockFilterMode === 'LOW') filtered = filtered.filter(item => item.isActive !== false && item.newStock <= (item.lowStockThreshold || 5));
     if (AppState.stockSearchTerm) { 
         const term = AppState.stockSearchTerm; 
         filtered = filtered.filter(item => item.itemType.toLowerCase().includes(term) || item.size.toLowerCase().includes(term) || (item.category && item.category.toLowerCase().includes(term))); 
@@ -1409,7 +1410,7 @@ function displayStockSummary(stockData) {
 }
 
 function updateLowStockAlerts() {
-    const lowStock = AppState.masterStock.filter(item => item.newStock <= (item.lowStockThreshold || 5));
+    const lowStock = AppState.masterStock.filter(item => item.isActive !== false && item.newStock <= (item.lowStockThreshold || 5));
     const alertList = document.getElementById('low-stock-alert-list'); 
     const alertBanner = document.getElementById('low-stock-alert-banner');
     
@@ -1618,11 +1619,18 @@ async function handleImportUsersCSV() {
     try {
         const response = await fetch(`${API_BASE_URL}/api/users/import`, { method: 'POST', body: formData });
         const text = await response.text(); 
+        let result;
         try {
-            const result = JSON.parse(text);
-            if(result.success) { showNotification(`นำเข้าข้อมูลสำเร็จ ${result.count} รายการ`, 'success'); refreshData(); } 
-            else { throw new Error(result.error); }
-        } catch(err) { throw new Error('เซิร์ฟเวอร์ขัดข้อง (ไฟล์อาจมีปัญหา หรือ API ผิดพลาด)'); }
+            result = JSON.parse(text);
+        } catch(parseErr) {
+            throw new Error('เซิร์ฟเวอร์ขัดข้อง (ไฟล์อาจมีปัญหา หรือ API ผิดพลาด)');
+        }
+        if (result.success) {
+            showNotification(`นำเข้าข้อมูลสำเร็จ ${result.count} รายการ`, 'success');
+            refreshData();
+        } else {
+            throw new Error(result.error || 'เกิดข้อผิดพลาดในการนำเข้า');
+        }
     } catch(e) { showNotification(e.message, 'error'); } 
     finally { showLoadingButton(btn, false, 'นำเข้าข้อมูล (Import)'); fileInput.value = ''; btn.dataset.isProcessing = 'false'; btn.disabled = false; }
 }
@@ -1665,8 +1673,12 @@ async function handleImportRequestsCSV() {
     finally { showLoadingButton(btn, false, 'นำเข้าข้อมูล'); if(fileInput) fileInput.value = ''; btn.dataset.isProcessing = 'false'; btn.disabled = false; }
 }
 
-function initImportRequestsUI() { 
-    document.getElementById('csv-requests-input')?.addEventListener('change', handleImportRequestsCSV); 
+function initImportRequestsUI() {
+    const input = document.getElementById('csv-requests-input');
+    if (input && input.dataset.listenerAttached !== 'true') {
+        input.dataset.listenerAttached = 'true';
+        input.addEventListener('change', handleImportRequestsCSV);
+    }
 }
 
 function onUsersReceived(users) { 
@@ -1839,7 +1851,7 @@ async function handleSaveUser(e) {
         waterparkRegUnlocked: document.getElementById('user-form-reg-unlocked') ? document.getElementById('user-form-reg-unlocked').checked : false
     };
     
-    if (!userData.name || !userData.username || !userData.password) { 
+    if (!userData.name || !userData.username || (!AppState.currentEditUser && !userData.password)) { 
         btn.dataset.isProcessing = 'false'; btn.disabled = false; 
         return showNotification('กรุณากรอกข้อมูลให้ครบถ้วน', 'error'); 
     }
@@ -1863,7 +1875,12 @@ function populateUserForm(username) {
         document.getElementById('user-form-department').value = user.department || '';
         document.getElementById('user-form-username').value = user.username || ''; 
         if(document.getElementById('user-form-email')) document.getElementById('user-form-email').value = user.email || ''; 
-        document.getElementById('user-form-password').value = user.password || ''; 
+        const pwdEl = document.getElementById('user-form-password');
+        if (pwdEl) {
+            pwdEl.value = '';
+            pwdEl.placeholder = 'เว้นว่างไว้หากไม่ต้องการเปลี่ยนรหัสผ่าน';
+            pwdEl.required = false;
+        }
         document.getElementById('user-form-role').value = user.role || 'user'; 
         document.getElementById('user-form-status').value = user.status || 'active'; 
         document.getElementById('user-form-position').value = user.positionLevel || 'Tier1_Staff';
@@ -1889,7 +1906,12 @@ function clearUserForm() {
     if (form && typeof form.reset === 'function') form.reset(); 
     AppState.currentEditUser = null;
     
-    if(document.getElementById('user-form-username')) document.getElementById('user-form-username').disabled = false; 
+    if(document.getElementById('user-form-username')) document.getElementById('user-form-username').disabled = false;
+    const pwdEl = document.getElementById('user-form-password');
+    if (pwdEl) {
+        pwdEl.placeholder = 'รหัสผ่านเริ่มต้น (อย่างน้อย 4 ตัวอักษร)';
+        pwdEl.required = true;
+    }
     if(document.getElementById('user-form-is-head')) document.getElementById('user-form-is-head').checked = false;
     if(document.getElementById('user-form-is-hr-approver')) document.getElementById('user-form-is-hr-approver').checked = false;
     if(document.getElementById('user-form-is-exec-approver')) document.getElementById('user-form-is-exec-approver').checked = false;
@@ -2020,12 +2042,13 @@ function injectUnifiedUserProfileModal() {
     });
 }
 
-async function openUnifiedUserProfileModal(username, defaultTab = 'uniform') {
+async function openUnifiedUserProfileModal(usernameOrName, defaultTab = 'uniform') {
     const modal = document.getElementById('unified-user-modal'); 
     if (!modal) return;
     
-    modal.dataset.username = username; 
-    const userObj = AppState.allUsersData.find(u => u.username === username) || { name: username, department: '-', email: '' }; 
+    const userObj = AppState.allUsersData.find(u => u.username === usernameOrName || u.name === usernameOrName) || { username: usernameOrName, name: usernameOrName, department: '-', email: '' };
+    const username = userObj.username || usernameOrName;
+    modal.dataset.username = username;
     
     document.getElementById('profile-modal-loading').classList.remove('hidden');
     document.getElementById('profile-modal-grid').classList.add('hidden');
@@ -2048,7 +2071,7 @@ async function openUnifiedUserProfileModal(username, defaultTab = 'uniform') {
 
         const approvedUniforms = uniformReqs.reduce((acc, req) => req.status === 'Approved' ? acc + req.quantity : acc, 0);
         document.getElementById('stat-uniform').textContent = approvedUniforms;
-        document.getElementById('stat-wp').textContent = wpData.tier === 'Tier3_Director' ? '∞' : wpData.freeRemaining;
+        document.getElementById('stat-wp').textContent = (wpData.tier === 'Tier3_Director' || wpData.tier === 'Tier5_VIP') ? '∞' : wpData.freeRemaining;
         document.getElementById('stat-rel').textContent = relatives.length;
 
         // 2. จัดการ HTML ฝั่งขวา - Uniform
@@ -2412,6 +2435,10 @@ function renderAllHistoryTable() {
     
     tableBody.innerHTML = '';
     
+    if(document.getElementById('page-info')) document.getElementById('page-info').textContent = `หน้า ${AppState.pagination.history} จาก ${totalPages || 1}`;
+    if(document.getElementById('prev-page-btn')) document.getElementById('prev-page-btn').disabled = AppState.pagination.history <= 1;
+    if(document.getElementById('next-page-btn')) document.getElementById('next-page-btn').disabled = AppState.pagination.history >= totalPages;
+
     if (pageData.length === 0) {
         tableBody.innerHTML = `<tr><td colspan="5" class="text-center p-4 text-slate-500">ไม่พบข้อมูล</td></tr>`;
         return;
@@ -2465,6 +2492,10 @@ function renderAdminLogTable() {
     
     tbody.innerHTML = '';
     
+    if(document.getElementById('log-page-info')) document.getElementById('log-page-info').textContent = `หน้า ${AppState.pagination.logs} จาก ${totalPages || 1}`;
+    if(document.getElementById('prev-log-page-btn')) document.getElementById('prev-log-page-btn').disabled = AppState.pagination.logs <= 1;
+    if(document.getElementById('next-log-page-btn')) document.getElementById('next-log-page-btn').disabled = AppState.pagination.logs >= totalPages;
+
     if (pageData.length === 0) {
         tbody.innerHTML = `<tr><td colspan="4" class="text-center p-4 text-slate-500">ไม่พบข้อมูล</td></tr>`;
         return;
@@ -2530,7 +2561,7 @@ function setupAdminEventListeners() {
         if(type && size) window.open(`${API_BASE_URL}/api/export/stock-history?itemType=${encodeURIComponent(type)}&size=${encodeURIComponent(size)}`, '_blank');
     });
 
-    const printBtn = document.getElementById('print-wp-report-btn');
+    const printBtn = document.getElementById('wp-print-report-btn') || document.getElementById('print-wp-report-btn');
     if (printBtn) { 
         printBtn.innerHTML = `พิมพ์ใบลงนาม (PDF)`; 
     }
@@ -2585,13 +2616,7 @@ function setupAdminEventListeners() {
             
             document.getElementById('aff-cart-count').textContent = window.affiliateCart.length;
             
-            const list = document.getElementById('aff-cart-list');
-            list.innerHTML = window.affiliateCart.map((g, i) => `
-                <div class="flex justify-between items-center p-2 bg-slate-50 border border-slate-100 rounded-lg">
-                    <span class="text-xs font-bold text-slate-700">${g.fullName} <span class="text-[9px] bg-amber-100 text-amber-700 px-1 rounded ml-1">สิทธิ์ 50%</span></span>
-                    <button class="text-red-500 hover:bg-red-100 px-2 py-0.5 rounded text-[10px] font-bold" onclick="window.affiliateCart.splice(${i}, 1); this.parentElement.remove(); document.getElementById('aff-cart-count').textContent=window.affiliateCart.length;">ลบ</button>
-                </div>
-            `).join('');
+            window.renderAffiliateCartList();
             
         } catch (err) { showNotification(err.message, 'error'); } 
         finally { btn.innerHTML = originalHtml; btn.dataset.isProcessing = 'false'; }
@@ -2683,7 +2708,10 @@ function setupAdminEventListeners() {
                 showNotification('อนุมัติสำเร็จ', 'success'); 
                 loadWaterparkApprovals(); 
             } 
-            catch(err) { showNotification(err.message, 'error'); } 
+            catch(err) {
+                showNotification(err.message, 'error');
+                showLoadingButton(btn, false, 'อนุมัติ');
+            }
             
             btn.dataset.isProcessing = 'false';
         }
@@ -2707,7 +2735,10 @@ function setupAdminEventListeners() {
                     showNotification('ปฏิเสธสำเร็จ', 'success'); 
                     loadWaterparkApprovals(); 
                 } 
-                catch(err) { showNotification(err.message, 'error'); } 
+                catch(err) {
+                    showNotification(err.message, 'error');
+                    showLoadingButton(btn, false, 'ปฏิเสธ');
+                }
                 btn.dataset.isProcessing = 'false';
             }, () => { btn.dataset.isProcessing = 'false'; });
         }
@@ -2723,7 +2754,10 @@ function setupAdminEventListeners() {
                     showNotification('ส่งคำขอคืนให้พนักงานแก้ไขเรียบร้อย', 'success'); 
                     loadWaterparkApprovals(); 
                 } 
-                catch(err) { showNotification(err.message, 'error'); } 
+                catch(err) {
+                    showNotification(err.message, 'error');
+                    showLoadingButton(btn, false, 'ให้แก้ไขใหม่');
+                }
                 btn.dataset.isProcessing = 'false';
             }, () => { btn.dataset.isProcessing = 'false'; });
         }
@@ -2987,7 +3021,7 @@ function setupAdminEventListeners() {
                 if(pwd.length < 4) { btn.dataset.isProcessing = 'false'; return showNotification("รหัสผ่านต้องมี 4 ตัวอักษรขึ้นไป", "error"); }
                 showLoadingButton(btn, true);
                 try { 
-                    await apiCall('/api/auth/change-password', 'POST', { username: btn.dataset.username, newPassword: pwd, forceChange: true }); 
+                    await apiCall('/api/auth/change-password', 'POST', { username: btn.dataset.username, newPassword: pwd, forceChange: true, adminUser: AppState.currentUser.username }); 
                     onAdminActionSuccess(`รีเซ็ตรหัสผ่านสำเร็จ`); 
                 } 
                 catch(err) { onActionFailure(err); showLoadingButton(btn, false, 'รีเซ็ตรหัสผ่าน'); btn.dataset.isProcessing = 'false'; }
@@ -3004,6 +3038,7 @@ function setupAdminEventListeners() {
                 const requests = await apiCall(`/api/requests/me?username=${username}`); 
                 const holdings = requests.filter(r => r.status === 'Approved' && r.quantity > 0); 
                 showLoadingButton(btn, false, 'ลาออก');
+                btn.dataset.isProcessing = 'false';
                 openResignModal(username, holdings); 
             } 
             catch(err) { onActionFailure(err); showLoadingButton(btn, false, 'ทำรายการลาออก'); btn.dataset.isProcessing = 'false'; }
@@ -3209,7 +3244,7 @@ document.addEventListener('DOMContentLoaded', () => {
             closeProxy();
             
             setTimeout(() => {
-                document.getElementById('tab-waterpark').click();
+                document.getElementById('tab-wp-approvals')?.click();
             }, 500);
 
         } catch (err) {
@@ -3225,8 +3260,34 @@ document.addEventListener('DOMContentLoaded', () => {
     // ==========================================
     let bulkAllUsers = [];
     let bulkCurrentStock = [];
+    let bulkSelectedUsernames = new Set();
+
+    window.renderAffiliateCartList = function() {
+        const list = document.getElementById('aff-cart-list');
+        const countEl = document.getElementById('aff-cart-count');
+        const cart = window.affiliateCart || [];
+        if (countEl) countEl.textContent = cart.length;
+        if (!list) return;
+        if (cart.length === 0) {
+            list.innerHTML = '<p class="text-center text-xs text-slate-400 py-2">ยังไม่ได้เพิ่มผู้ติดตาม</p>';
+            return;
+        }
+        list.innerHTML = cart.map((g, i) => `
+            <div class="flex justify-between items-center p-2 bg-slate-50 border border-slate-100 rounded-lg">
+                <span class="text-xs font-bold text-slate-700">${g.fullName} <span class="text-[9px] bg-amber-100 text-amber-700 px-1 rounded ml-1">สิทธิ์ 50%</span></span>
+                <button type="button" class="text-red-500 hover:bg-red-100 px-2 py-0.5 rounded text-[10px] font-bold" onclick="window.removeAffiliateGuest(${i})">ลบ</button>
+            </div>
+        `).join('');
+    };
+
+    window.removeAffiliateGuest = function(index) {
+        if (!Array.isArray(window.affiliateCart)) return;
+        window.affiliateCart.splice(index, 1);
+        window.renderAffiliateCartList();
+    };
 
     window.openBulkAssignModal = async function() {
+        bulkSelectedUsernames = new Set();
         document.getElementById('bulk-assign-modal').classList.remove('hidden');
         await loadBulkAssignData();
         switchBulkTab('paste');
@@ -3275,7 +3336,8 @@ document.addEventListener('DOMContentLoaded', () => {
             // Load Stock for dropdowns
             const stockRes = await fetch(`${API_BASE_URL}/api/stock`);
             if (stockRes.ok) {
-                bulkCurrentStock = await stockRes.json();
+                const rawStock = await stockRes.json();
+                bulkCurrentStock = rawStock.filter(s => s.isActive !== false);
                 const typeSelect = document.getElementById('bulk-item-type');
                 const types = [...new Set(bulkCurrentStock.map(s => s.itemType))];
                 typeSelect.innerHTML = '<option value="">-- เลือกประเภทพัสดุ --</option>' + 
@@ -3312,10 +3374,11 @@ document.addEventListener('DOMContentLoaded', () => {
         );
 
         filtered.forEach(u => {
+            const isChecked = bulkSelectedUsernames.has(u.username);
             const label = document.createElement('label');
             label.className = "flex items-center gap-3 p-2 hover:bg-indigo-50 rounded-lg cursor-pointer transition-colors border border-transparent hover:border-indigo-100 bulk-user-label";
             label.innerHTML = `
-                <input type="checkbox" value="${u.username}" class="bulk-user-cb w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500" onchange="updateBulkSelectedCount()">
+                <input type="checkbox" value="${u.username}" ${isChecked ? 'checked' : ''} class="bulk-user-cb w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500" onchange="onBulkCheckboxToggle(this)">
                 <div>
                     <p class="text-sm font-bold text-slate-700">${u.name}</p>
                     <p class="text-xs text-slate-500">${u.username} • ${u.department}</p>
@@ -3323,6 +3386,13 @@ document.addEventListener('DOMContentLoaded', () => {
             `;
             listDiv.appendChild(label);
         });
+        updateBulkSelectedCount();
+    };
+
+    window.onBulkCheckboxToggle = function(cb) {
+        if (!cb) return;
+        if (cb.checked) bulkSelectedUsernames.add(cb.value);
+        else bulkSelectedUsernames.delete(cb.value);
         updateBulkSelectedCount();
     };
 
@@ -3334,13 +3404,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const cbs = document.querySelectorAll('.bulk-user-cb');
         if (cbs.length === 0) return;
         const allChecked = Array.from(cbs).every(cb => cb.checked);
-        cbs.forEach(cb => cb.checked = !allChecked);
+        cbs.forEach(cb => {
+            cb.checked = !allChecked;
+            if (!allChecked) bulkSelectedUsernames.add(cb.value);
+            else bulkSelectedUsernames.delete(cb.value);
+        });
         updateBulkSelectedCount();
     };
 
     window.updateBulkSelectedCount = function() {
-        const cbs = document.querySelectorAll('.bulk-user-cb:checked');
-        document.getElementById('bulk-selected-count').innerText = cbs.length;
+        document.getElementById('bulk-selected-count').innerText = bulkSelectedUsernames.size;
     };
 
     window.submitBulkAssign = async function() {
@@ -3353,8 +3426,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const text = document.getElementById('bulk-usernames-textarea').value;
             usernames = text.split(/[,\n]/).map(u => u.trim()).filter(u => u);
         } else {
-            const cbs = document.querySelectorAll('.bulk-user-cb:checked');
-            usernames = Array.from(cbs).map(cb => cb.value);
+            usernames = Array.from(bulkSelectedUsernames);
         }
 
         if (usernames.length === 0) return showNotification("กรุณาระบุรายชื่อพนักงาน", "error");
@@ -3374,12 +3446,14 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.disabled = true;
 
         try {
+            const headers = { 'Content-Type': 'application/json' };
+            if (AppState.currentUser?.token) headers['Authorization'] = `Bearer ${AppState.currentUser.token}`;
             const res = await fetch(`${API_BASE_URL}/api/requests/bulk-assign`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers,
                 body: JSON.stringify({
                     usernames, itemType, size, condition, quantityPerUser: qty,
-                    adminUser: document.getElementById('admin-display-name')?.innerText || 'Admin'
+                    adminUser: AppState.currentUser?.username || document.getElementById('admin-user-name')?.innerText || 'Admin'
                 })
             });
             const data = await res.json();
@@ -3485,10 +3559,12 @@ function exportStockReportCSV() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    link.setAttribute('download', `StockReport_${new Date().toISOString().split('T')[0]}.csv`);
+    const bkkDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date());
+    link.setAttribute('download', `StockReport_${bkkDate}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // Attach listener when DOM loads or script runs
@@ -3507,12 +3583,17 @@ async function loadSystemSettings() {
     }
 }
 
-setTimeout(() => {
+function bindStockReportAndSettingsButtons() {
     const exportBtn = document.getElementById('export-stock-report-btn');
-    if (exportBtn) exportBtn.addEventListener('click', exportStockReportCSV);
+    if (exportBtn && exportBtn.dataset.listenerAttached !== 'true') {
+        exportBtn.dataset.listenerAttached = 'true';
+        exportBtn.addEventListener('click', exportStockReportCSV);
+    }
 
     const saveSettingsBtn = document.getElementById('save-settings-btn');
+    if (saveSettingsBtn && saveSettingsBtn.dataset.listenerAttached === 'true') return;
     if (saveSettingsBtn) {
+        saveSettingsBtn.dataset.listenerAttached = 'true';
         saveSettingsBtn.addEventListener('click', async () => {
             if (saveSettingsBtn.dataset.isProcessing === 'true') return;
             saveSettingsBtn.dataset.isProcessing = 'true';
@@ -3538,4 +3619,5 @@ setTimeout(() => {
             }
         });
     }
-}, 1000);
+}
+document.addEventListener('DOMContentLoaded', bindStockReportAndSettingsButtons);

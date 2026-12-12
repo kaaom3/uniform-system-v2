@@ -20,6 +20,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
 async function apiCall(endpoint, method = 'GET', body = null) {
     const options = { method, headers: {} };
+    let authToken = AppState.currentUser?.token;
+    if (!authToken) {
+        try { authToken = JSON.parse(sessionStorage.getItem('tempUser') || 'null')?.token; } catch (_) {}
+    }
+    if (authToken) options.headers['Authorization'] = `Bearer ${authToken}`;
     if (body) {
         options.headers['Content-Type'] = 'application/json';
         options.body = JSON.stringify(body);
@@ -155,14 +160,19 @@ async function applyPortalMenuSettings() {
 
 function handleLogout() {
     sessionStorage.removeItem('currentUser');
+    sessionStorage.removeItem('tempUser');
     AppState.currentUser = null;
     document.getElementById('portal-view').classList.add('hidden');
     document.getElementById('login-view').classList.remove('hidden');
     document.getElementById('username').value = '';
     document.getElementById('password').value = '';
+    if (document.getElementById('login-error')) document.getElementById('login-error').textContent = '';
+    if (document.getElementById('forgot-password-error')) document.getElementById('forgot-password-error').textContent = '';
     
     const widget = document.getElementById('wp-dashboard-widget');
     if (widget) widget.innerHTML = '';
+    const tracker = document.getElementById('user-tracking-widget');
+    if (tracker) tracker.innerHTML = '';
 }
 
 async function handleForceChangePassword() {
@@ -379,7 +389,10 @@ function setupEventListeners() {
                 await apiCall('/api/waterpark/approvals/action', 'POST', { bookingId: btn.dataset.id, action: 'APPROVE', adminUser: AppState.currentUser.username, role: AppState.currentUser.role });
                 showNotification('อนุมัติสำเร็จ', 'success');
                 loadWaterparkApprovals();
-            } catch(err) { showNotification(err.message, 'error'); }
+            } catch(err) {
+                showNotification(err.message, 'error');
+                showLoadingButton(btn, false, 'อนุมัติ');
+            }
             btn.dataset.isProcessing = 'false';
         }
         else if (e.target.matches('.wp-reject-btn') || e.target.closest('.wp-reject-btn')) {
@@ -394,7 +407,10 @@ function setupEventListeners() {
                     await apiCall('/api/waterpark/approvals/action', 'POST', { bookingId: btn.dataset.id, action: 'REJECT', reason: reason.trim(), adminUser: AppState.currentUser.username, role: AppState.currentUser.role });
                     showNotification('ปฏิเสธสำเร็จ', 'success');
                     loadWaterparkApprovals();
-                } catch(err) { showNotification(err.message, 'error'); }
+                } catch(err) {
+                    showNotification(err.message, 'error');
+                    showLoadingButton(btn, false, 'ปฏิเสธ');
+                }
             }
             btn.dataset.isProcessing = 'false';
         }

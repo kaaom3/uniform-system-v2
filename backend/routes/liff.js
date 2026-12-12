@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const User = require('../models/User');
+const { verifyPassword, hashPassword, isLegacyPlaintextPassword, signSessionToken } = require('../utils/auth');
 
 // POST /api/liff/login
 // เข้าสู่ระบบด้วย LINE User ID
@@ -25,7 +26,8 @@ router.post('/login', async (req, res) => {
             isHrApprover: user.isHrApprover === true,
             isExecutiveApprover: user.isExecutiveApprover === true,
             isT5Approver: user.isT5Approver === true,
-            mustChangePassword: user.mustChangePassword 
+            mustChangePassword: user.mustChangePassword,
+            token: signSessionToken(user)
         });
     } catch (err) {
         console.error('LIFF Login Error:', err);
@@ -43,14 +45,17 @@ router.post('/bind', async (req, res) => {
         }
 
         const user = await User.findOne({ username });
-        if (!user || user.password !== password) {
+        if (!user || !verifyPassword(password, user.password)) {
             return res.status(401).json({ error: 'รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง' });
         }
 
         if (user.status !== 'active') return res.status(403).json({ error: 'บัญชีนี้ถูกระงับการใช้งาน' });
 
-        // ผูกบัญชี LINE
+        // ผูกบัญชี LINE และอัปเกรดรหัสผ่านเป็น Hash หากยังเป็นแบบเดิม
         user.lineUserId = lineUserId;
+        if (isLegacyPlaintextPassword(user.password)) {
+            user.password = hashPassword(password);
+        }
         await user.save();
 
         res.json({ 
@@ -62,7 +67,8 @@ router.post('/bind', async (req, res) => {
             isHrApprover: user.isHrApprover === true,
             isExecutiveApprover: user.isExecutiveApprover === true,
             isT5Approver: user.isT5Approver === true,
-            mustChangePassword: user.mustChangePassword 
+            mustChangePassword: user.mustChangePassword,
+            token: signSessionToken(user)
         });
     } catch (err) {
         console.error('LIFF Bind Error:', err);

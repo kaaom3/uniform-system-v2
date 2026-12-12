@@ -24,11 +24,21 @@ const PasswordReset = require('./models/PasswordReset');
 // ==========================================
 // 📂 ROUTERS & UTILS
 // ==========================================
-const WaterparkBooking = require('./models/WaterparkBooking'); 
+const WaterparkBooking = require('./models/WaterparkBooking');
+const WaterparkRelative = require('./models/WaterparkRelative');
 
 const waterparkRoutes = require('./routes/waterpark');
 const liffRoutes = require('./routes/liff');
 const { sendPushMessage } = require('./lineNotify');
+const {
+    hashPassword,
+    verifyPassword,
+    isLegacyPlaintextPassword,
+    signSessionToken,
+    createAttachAuthMiddleware,
+    verifyLineWebhookSignature,
+    escapeRegex
+} = require('./utils/auth');
 const {
     getBangkokParts,
     addDaysToDateStr,
@@ -41,7 +51,12 @@ const app = express();
 // 💡 ปลดล็อค CORS ให้รับได้ทุกโดเมน (แก้ปัญหา Blocked by CORS 100%)
 app.use(cors());
 
-app.use(express.json());
+app.use(express.json({
+    verify: (req, res, buf) => {
+        req.rawBody = buf;
+    }
+}));
+app.use(createAttachAuthMiddleware(User));
 
 // เปิดใช้งาน API ของระบบสวนน้ำ
 app.use('/api/waterpark', waterparkRoutes);
@@ -231,6 +246,9 @@ async function replyLineMessage(replyToken, text) {
 
 app.post('/api/webhook/line', async (req, res) => {
     try {
+        if (!verifyLineWebhookSignature(req)) {
+            return res.status(401).send('Invalid LINE signature');
+        }
         const events = req.body.events;
         res.status(200).send('OK');
 
@@ -271,8 +289,13 @@ app.post('/api/auth/login', async (req, res) => {
     try {
         const { username, password } = req.body;
         const user = await User.findOne({ username });
-        if (!user || user.password !== password) return res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
+        if (!user || !verifyPassword(password, user.password)) return res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
         if (user.status !== 'active') return res.status(403).json({ error: 'บัญชีนี้ถูกระงับการใช้งาน' });
+
+        if (isLegacyPlaintextPassword(user.password)) {
+            user.password = hashPassword(password);
+            await user.save();
+        }
         
         res.json({ 
             username: user.username, 
@@ -283,15 +306,44 @@ app.post('/api/auth/login', async (req, res) => {
             isHrApprover: user.isHrApprover === true, // ส่งสถานะผู้อนุมัติ HR (แยกจาก Admin)
             isExecutiveApprover: user.isExecutiveApprover === true, // ส่งสถานะผู้อนุมัติระดับผู้บริหาร
             isT5Approver: user.isT5Approver === true, // ส่งสถานะผู้อนุมัติระดับ T5 (พิเศษ)
-            mustChangePassword: user.mustChangePassword 
+            mustChangePassword: user.mustChangePassword,
+            token: signSessionToken(user)
         });
     } catch (err) { res.status(500).json({ error: 'Server Error' }); }
 });
 
 app.post('/api/auth/change-password', async (req, res) => {
     try {
-        const { username, newPassword } = req.body;
-        await User.findOneAndUpdate({ username }, { password: newPassword, mustChangePassword: false });
+        const { username, newPassword, forceChange, adminUser, oldPassword } = req.body;
+        if (!username || !newPassword || String(newPassword).length < 4) {
+            return res.status(400).json({ error: 'รหัสผ่านต้องมี 4 ตัวอักษรขึ้นไป' });
+        }
+        const targetUser = await User.findOne({ username });
+        if (!targetUser) return res.status(404).json({ error: 'ไม่พบผู้ใช้งาน' });
+
+        if (forceChange) {
+            const actingAdmin = req.authUser
+                ? req.authUser
+                : (adminUser ? await User.findOne({ username: adminUser }).lean() : null);
+            if (!actingAdmin || actingAdmin.role !== 'admin') {
+                return res.status(403).json({ error: 'เฉพาะ Admin เท่านั้นที่รีเซ็ตรหัสผ่านได้' });
+            }
+        } else {
+            const isSelfToken = req.authUser && req.authUser.username === username;
+            const isAdminToken = req.authUser && req.authUser.role === 'admin';
+            const isForcedSelf = targetUser.mustChangePassword === true;
+            const hasValidOldPwd = oldPassword && verifyPassword(oldPassword, targetUser.password);
+            if (!isSelfToken && !isAdminToken && !isForcedSelf && !hasValidOldPwd) {
+                return res.status(403).json({ error: 'ไม่มีสิทธิ์เปลี่ยนรหัสผ่านของบัญชีนี้' });
+            }
+        }
+
+        targetUser.password = hashPassword(newPassword);
+        targetUser.mustChangePassword = Boolean(forceChange);
+        await targetUser.save();
+        if (forceChange && adminUser) {
+            await logAdminAction(adminUser, 'User Management', `รีเซ็ตรหัสผ่านชั่วคราวให้: ${username}`);
+        }
         res.json({ success: true });
     } catch (err) { res.status(500).json({ error: 'เปลี่ยนรหัสผ่านไม่สำเร็จ' }); }
 });
@@ -314,7 +366,7 @@ app.get('/api/admin/password-resets', async (req, res) => {
 app.post('/api/admin/approve-reset', async (req, res) => {
     try {
         const { resetId, username, newPassword, adminUser } = req.body;
-        await User.findOneAndUpdate({ username }, { password: newPassword, mustChangePassword: true });
+        await User.findOneAndUpdate({ username }, { password: hashPassword(newPassword), mustChangePassword: true });
         await PasswordReset.findByIdAndUpdate(resetId, { status: 'Approved' });
         await logAdminAction(adminUser, 'Password Reset', `อนุมัติรีเซ็ตรหัสผ่านให้: ${username}`);
         res.json({ success: true });
@@ -322,44 +374,62 @@ app.post('/api/admin/approve-reset', async (req, res) => {
 });
 
 app.get('/api/users', async (req, res) => {
-    try { res.json(await User.find()); } catch (err) { res.status(500).json({ error: err.message }); }
+    try { res.json(await User.find().select('-password')); } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.post('/api/users', async (req, res) => {
     try {
         const { userData, adminUser, originalUsername } = req.body;
-        
+        const payload = { ...userData };
+
         if (originalUsername) {
             const originalUser = await User.findOne({ username: originalUsername });
             if (!originalUser) return res.status(404).json({ error: 'ไม่พบผู้ใช้งานต้นฉบับ' });
             
-            if (originalUsername !== userData.username) {
-                const duplicate = await User.findOne({ username: userData.username });
+            if (originalUsername !== payload.username) {
+                const duplicate = await User.findOne({ username: payload.username });
                 if (duplicate) return res.status(400).json({ error: 'Username นี้มีผู้ใช้งานแล้ว' });
+                await Promise.all([
+                    WaterparkBooking.updateMany({ username: originalUsername }, { $set: { username: payload.username } }),
+                    WaterparkRelative.updateMany({ username: originalUsername }, { $set: { username: payload.username } }),
+                    PasswordReset.updateMany({ username: originalUsername }, { $set: { username: payload.username } })
+                ]);
             }
             
             // หากเปลี่ยนชื่อ-สกุล ให้ไปอัปเดตประวัติการเบิกด้วย
-            if (originalUser.name !== userData.name || originalUser.department !== userData.department) {
+            if (originalUser.name !== payload.name || originalUser.department !== payload.department) {
                 await Request.updateMany(
                     { requesterName: originalUser.name },
-                    { $set: { requesterName: userData.name, department: userData.department } }
+                    { $set: { requesterName: payload.name, department: payload.department } }
+                );
+                await WaterparkBooking.updateMany(
+                    { username: payload.username },
+                    { $set: { employeeName: payload.name, department: payload.department } }
                 );
             }
+
+            if (payload.password && String(payload.password).trim() !== '') {
+                payload.password = hashPassword(String(payload.password).trim());
+            } else {
+                delete payload.password;
+            }
             
-            await User.findOneAndUpdate({ username: originalUsername }, userData);
-            await logAdminAction(adminUser, 'User Management', `อัปเดตข้อมูลผู้ใช้: ${originalUsername} -> ${userData.username}`);
+            await User.findOneAndUpdate({ username: originalUsername }, { $set: payload });
+            await logAdminAction(adminUser, 'User Management', `อัปเดตข้อมูลผู้ใช้: ${originalUsername} -> ${payload.username}`);
             return res.json({ success: true });
         }
 
-        const existing = await User.findOne({ username: userData.username });
+        const existing = await User.findOne({ username: payload.username });
         if (existing) {
-            await User.findOneAndUpdate({ username: userData.username }, userData);
-            await logAdminAction(adminUser, 'User Management', `อัปเดตข้อมูลผู้ใช้: ${userData.username}`);
-        } else {
-            userData.mustChangePassword = true;
-            await new User(userData).save();
-            await logAdminAction(adminUser, 'User Management', `สร้างผู้ใช้ใหม่: ${userData.username}`);
+            return res.status(400).json({ error: 'Username นี้มีผู้ใช้งานแล้ว' });
         }
+        if (!payload.password || String(payload.password).trim() === '') {
+            return res.status(400).json({ error: 'กรุณาระบุรหัสผ่านสำหรับผู้ใช้งานใหม่' });
+        }
+        payload.password = hashPassword(String(payload.password).trim());
+        payload.mustChangePassword = true;
+        await new User(payload).save();
+        await logAdminAction(adminUser, 'User Management', `สร้างผู้ใช้ใหม่: ${payload.username}`);
         res.json({ success: true });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -461,18 +531,23 @@ app.delete('/api/users/:username', async (req, res) => {
 // ==========================================
 const csvUpload = multer({ dest: CSV_UPLOAD_DIR });
 
-app.post('/api/upload', upload.single('image'), (req, res) => {
-    try {
-        if (!req.file) return res.status(400).json({ error: "ไม่พบไฟล์ที่อัปโหลด" });
-        const imageUrl = STORAGE_MODE === 'local'
-            ? `/uploads/images/${req.file.filename}`
-            : req.file.path;
-        console.log(`✅ อัปโหลดรูปสำเร็จ (${STORAGE_MODE}):`, imageUrl);
-        res.json({ imageUrl });
-    } catch (err) {
-        console.error("❌ อัปโหลดรูปล้มเหลว:", err);
-        res.status(500).json({ error: "อัปโหลดรูปล้มเหลว" });
-    }
+app.post('/api/upload', (req, res) => {
+    upload.single('image')(req, res, (uploadErr) => {
+        if (uploadErr) {
+            return res.status(400).json({ error: uploadErr.message || 'ไฟล์รูปภาพไม่ถูกต้องหรือขนาดใหญ่เกินกำหนด' });
+        }
+        try {
+            if (!req.file) return res.status(400).json({ error: "ไม่พบไฟล์ที่อัปโหลด" });
+            const imageUrl = STORAGE_MODE === 'local'
+                ? `/uploads/images/${req.file.filename}`
+                : req.file.path;
+            console.log(`✅ อัปโหลดรูปสำเร็จ (${STORAGE_MODE}):`, imageUrl);
+            res.json({ imageUrl });
+        } catch (err) {
+            console.error("❌ อัปโหลดรูปล้มเหลว:", err);
+            res.status(500).json({ error: "อัปโหลดรูปล้มเหลว" });
+        }
+    });
 });
 
 app.post('/api/users/import', csvUpload.single('csvfile'), async (req, res) => {
@@ -501,16 +576,21 @@ app.post('/api/users/import', csvUpload.single('csvfile'), async (req, res) => {
             const delimiter = line.includes(';') ? ';' : ',';
             const [username, password, name, department, role, status] = line.split(delimiter);
             if (username && password && name) {
-                const exist = await User.findOne({ username: { $regex: '^' + username.trim() + '$', $options: 'i' } });
+                const exist = await User.findOne({ username: { $regex: '^' + escapeRegex(username.trim()) + '$', $options: 'i' } });
                 if (!exist) {
-                    await new User({ username: username.trim(), password: password.trim(), name: name.trim(), department: department ? department.trim() : '-', role: role ? role.trim() : 'user', status: status ? status.trim() : 'active', mustChangePassword: true }).save();
+                    await new User({ username: username.trim(), password: hashPassword(password.trim()), name: name.trim(), department: department ? department.trim() : '-', role: role ? role.trim() : 'user', status: status ? status.trim() : 'active', mustChangePassword: true }).save();
                     importedCount++;
                 }
             }
         }
-        fs.unlinkSync(req.file.path); 
         res.json({ success: true, count: importedCount });
-    } catch (err) { res.status(500).json({ error: "รูปแบบไฟล์ CSV ไม่ถูกต้อง" }); }
+    } catch (err) {
+        res.status(500).json({ error: "รูปแบบไฟล์ CSV ไม่ถูกต้อง" });
+    } finally {
+        if (req.file && fs.existsSync(req.file.path)) {
+            try { fs.unlinkSync(req.file.path); } catch (_) {}
+        }
+    }
 });
 
 app.post('/api/requests/bulk-assign', async (req, res) => {
@@ -534,7 +614,7 @@ app.post('/api/requests/bulk-assign', async (req, res) => {
         const missingUsernames = [];
         
         for (const un of usernames) {
-            const user = await User.findOne({ username: { $regex: new RegExp('^' + un.trim() + '$', 'i') } });
+            const user = await User.findOne({ username: { $regex: new RegExp('^' + escapeRegex(un.trim()) + '$', 'i') } });
             if (user) {
                 matchedUsers.push(user);
             } else {
@@ -660,13 +740,12 @@ app.post('/api/requests/import', csvUpload.single('csvfile'), async (req, res) =
         }
 
         if (shortages.length > 0) {
-            fs.unlinkSync(req.file.path); 
             return res.status(400).json({ error: "สต๊อกไม่เพียงพอสำหรับนำเข้าข้อมูล:\n" + shortages.join('\n') });
         }
 
         let importedCount = 0;
         for (const data of parsedData) {
-            const user = await User.findOne({ username: { $regex: '^' + data.username + '$', $options: 'i' } });
+            const user = await User.findOne({ username: { $regex: '^' + escapeRegex(data.username) + '$', $options: 'i' } });
             if (user) {
                 const newReq = new Request({
                     requestId: generateRequestId(),
@@ -700,7 +779,6 @@ app.post('/api/requests/import', csvUpload.single('csvfile'), async (req, res) =
             }
         }
         
-        fs.unlinkSync(req.file.path); 
         if (importedCount === 0) {
             console.log("CSV Debug: parsedData=", parsedData.length, "lines=", lines.length, "firstLine=", lines[0], "secondLine=", lines[1]);
         }
@@ -708,14 +786,30 @@ app.post('/api/requests/import', csvUpload.single('csvfile'), async (req, res) =
     } catch (err) { 
         console.error("Import Requests Error:", err);
         res.status(500).json({ error: "เกิดข้อผิดพลาดในการประมวลผลไฟล์ CSV" }); 
+    } finally {
+        if (req.file && fs.existsSync(req.file.path)) {
+            try { fs.unlinkSync(req.file.path); } catch (_) {}
+        }
     }
 });
 
 app.get('/api/export/history', async (req, res) => {
     try {
         const requests = await Request.find().sort({ createdAt: -1 });
+        const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
         let csv = '\uFEFFเวลา,ผู้เบิก,แผนก,ประเภท,ไซส์,จำนวน,สถานะ,หมายเหตุ\n';
-        requests.forEach(r => { csv += `"${new Date(r.createdAt).toLocaleString()}","${r.requesterName}","${r.department}","${r.itemType}","${r.size}",${r.quantity},"${r.status}","${r.notes || r.reason || '-'}"\n`; });
+        requests.forEach(r => {
+            csv += [
+                csvEsc(new Date(r.createdAt).toLocaleString()),
+                csvEsc(r.requesterName),
+                csvEsc(r.department),
+                csvEsc(r.itemType),
+                csvEsc(r.size),
+                Number(r.quantity) || 0,
+                csvEsc(r.status),
+                csvEsc(r.notes || r.reason || '-')
+            ].join(',') + '\n';
+        });
         res.header('Content-Type', 'text/csv; charset=utf-8');
         res.attachment(`History_Export_${Date.now()}.csv`);
         res.send(csv);
@@ -860,16 +954,18 @@ app.put('/api/stock/toggle-status', async (req, res) => {
 app.post('/api/stock/transaction', async (req, res) => {
     try {
         const { itemType, size, transactionType, quantity, reason, adminUser } = req.body;
+        const qty = parseInt(quantity, 10);
+        if (isNaN(qty) || qty <= 0) return res.status(400).json({ error: 'จำนวนต้องมากกว่า 0' });
+        if (transactionType !== 'IN') return res.status(400).json({ error: 'ประเภทธุรกรรมไม่รองรับ' });
+
         const stock = await Stock.findOne({ itemType, size });
         if (!stock) return res.status(404).json({ error: 'ไม่พบรายการพัสดุนี้ในระบบ' });
 
-        if (transactionType === 'IN') {
-            stock.newStock += quantity;
-            await stock.save();
+        stock.newStock += qty;
+        await stock.save();
 
-            await new StockTransaction({ itemType, size, transactionType, quantity, reason, adminUser }).save();
-            await logAdminAction(adminUser, 'Stock Management', `รับเข้าพัสดุ: ${itemType}(${size}) +${quantity} ชิ้น`);
-        }
+        await new StockTransaction({ itemType, size, transactionType, quantity: qty, reason, adminUser }).save();
+        await logAdminAction(adminUser, 'Stock Management', `รับเข้าพัสดุ: ${itemType}(${size}) +${qty} ชิ้น`);
         res.json({ success: true });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -933,7 +1029,7 @@ app.get('/api/reports/stock', async (req, res) => {
         const stats = {};
         transactions.forEach(tx => {
             // นับเฉพาะ IN, OUT ธรรมดา (ซึ่งเป็นของใหม่) หรือ ADJUST ที่มีคำว่า (ของใหม่)
-            if (tx.transactionType === 'ADJUST' && !tx.reason.includes('(ของใหม่)')) {
+            if (tx.transactionType === 'ADJUST' && !(tx.reason || '').includes('(ของใหม่)')) {
                 return; // ข้ามถ้าเป็นปรับปรุงมือสองหรือชำรุด
             }
 
@@ -1009,17 +1105,23 @@ app.post('/api/requests/new', async (req, res) => {
 
 app.post('/api/requests/return', async (req, res) => {
     try {
-        const { originalRequestId, quantityToReturn, reasonDetails, requesterName } = req.body;
+        const { originalRequestId, quantityToReturn, reasonDetails } = req.body;
+        const qtyReturn = parseInt(quantityToReturn, 10);
         const originalReq = await Request.findOne({ requestId: originalRequestId });
-        if (!originalReq || originalReq.status !== 'Approved') throw new Error('ไม่พบรายการที่อนุมัติแล้ว');
+        if (!originalReq || originalReq.status !== 'Approved') return res.status(404).json({ error: 'ไม่พบรายการที่อนุมัติแล้ว' });
+        if (isNaN(qtyReturn) || qtyReturn <= 0 || qtyReturn > originalReq.quantity) {
+            return res.status(400).json({ error: 'จำนวนที่ขอคืนไม่ถูกต้อง' });
+        }
         
-        if (quantityToReturn < originalReq.quantity) {
-            originalReq.quantity -= quantityToReturn;
+        if (qtyReturn < originalReq.quantity) {
+            originalReq.quantity -= qtyReturn;
             await originalReq.save();
-            const returnReq = await new Request({ requestId: generateRequestId(), requesterName: originalReq.requesterName, department: originalReq.department, itemType: originalReq.itemType, size: originalReq.size, quantity: quantityToReturn, reason: `ขอคืนจากใบเบิก ${originalRequestId} (เหตุผล: ${reasonDetails})`, status: 'Pending Return' }).save();
+            const returnReq = await new Request({ requestId: generateRequestId(), requesterName: originalReq.requesterName, department: originalReq.department, itemType: originalReq.itemType, size: originalReq.size, quantity: qtyReturn, reason: `ขอคืนจากใบเบิก ${originalRequestId} (เหตุผล: ${reasonDetails})`, status: 'Pending Return' }).save();
             sendPushMessage(returnReq, 'ขอคืน/เปลี่ยน');
         } else {
-            originalReq.status = 'Pending Return'; originalReq.reason = `ขอคืนพัสดุทั้งหมด (เหตุผล: ${reasonDetails})`; await originalReq.save();
+            originalReq.status = 'Pending Return';
+            originalReq.reason = `ขอคืนพัสดุทั้งหมด (เหตุผล: ${reasonDetails})`;
+            await originalReq.save();
             sendPushMessage(originalReq, 'ขอคืน/เปลี่ยน');
         }
         res.json({ success: true });
@@ -1047,26 +1149,33 @@ app.get('/api/admin/pending-approvals', async (req, res) => {
 app.post('/api/admin/approve', async (req, res) => {
     try {
         const { requestId, approvedQuantity, reason, stockType, adminUser } = req.body;
+        const qty = parseInt(approvedQuantity, 10);
+        if (isNaN(qty) || qty <= 0) return res.status(400).json({ error: 'จำนวนที่อนุมัติต้องมากกว่า 0' });
+
         const request = await Request.findOne({ requestId });
-        const stock = await Stock.findOne({ itemType: request.itemType, size: request.size });
-        if (!stock) return res.status(404).json({ error: 'ไม่พบพัสดุในระบบ' });
-        
+        if (!request) return res.status(404).json({ error: 'ไม่พบคำขอเบิกนี้' });
+        if (request.status !== 'Pending') return res.status(400).json({ error: 'คำขอนี้ไม่ได้อยู่ในสถานะรออนุมัติ' });
+
         const targetField = stockType === 'Used' ? 'usedStock' : 'newStock';
-        if (stock[targetField] < approvedQuantity) {
+        const updatedStock = await Stock.findOneAndUpdate(
+            { itemType: request.itemType, size: request.size, [targetField]: { $gte: qty } },
+            { $inc: { [targetField]: -qty } },
+            { new: true }
+        );
+        if (!updatedStock) {
+            const exists = await Stock.exists({ itemType: request.itemType, size: request.size });
+            if (!exists) return res.status(404).json({ error: 'ไม่พบพัสดุในระบบ' });
             return res.status(400).json({ error: `สต๊อก${stockType === 'Used' ? 'มือสอง' : 'ของใหม่'} ไม่เพียงพอ` });
         }
-
-        stock[targetField] -= approvedQuantity;
-        await stock.save();
 
         const transactionType = stockType === 'Used' ? 'OUT-USED' : 'OUT';
         const reqUser = await User.findOne({ name: request.requesterName }).lean();
         const requesterLabel = reqUser ? `${request.requesterName} (${reqUser.username})` : request.requesterName;
         const logReason = `เบิกจ่ายให้ ${requesterLabel}${stockType === 'Used' ? ' (มือสอง)' : ''}`;
-        await new StockTransaction({ itemType: request.itemType, size: request.size, transactionType, quantity: -Math.abs(approvedQuantity), reason: logReason, adminUser }).save();
+        await new StockTransaction({ itemType: request.itemType, size: request.size, transactionType, quantity: -Math.abs(qty), reason: logReason, adminUser }).save();
 
         request.status = 'Approved'; 
-        request.quantity = approvedQuantity; 
+        request.quantity = qty; 
         request.notes = `อนุมัติโดย ${adminUser} ${stockType === 'Used' ? '[จ่ายมือสอง]' : ''} ${reason ? '(' + reason + ')' : ''}`; 
         await request.save();
         
@@ -1081,7 +1190,30 @@ app.post('/api/admin/reject', async (req, res) => {
     try {
         const { requestId, reason, adminUser } = req.body;
         const request = await Request.findOne({ requestId });
-        request.status = 'Rejected'; request.notes = `ปฏิเสธโดย ${adminUser}: ${reason}`; await request.save();
+        if (!request) return res.status(404).json({ error: 'ไม่พบคำขอนี้' });
+        if (request.status !== 'Pending' && request.status !== 'Pending Return') {
+            return res.status(400).json({ error: 'คำขอนี้ไม่ได้อยู่ในสถานะรอดำเนินการ' });
+        }
+
+        if (request.status === 'Pending Return') {
+            const partialMatch = (request.reason || '').match(/^ขอคืนจากใบเบิก ([^\s(]+)/);
+            if (partialMatch && partialMatch[1]) {
+                await Request.updateOne(
+                    { requestId: partialMatch[1], status: 'Approved' },
+                    { $inc: { quantity: request.quantity } }
+                );
+                request.status = 'Rejected';
+                request.notes = `ปฏิเสธการคืนโดย ${adminUser}: ${reason || '-'}`;
+            } else {
+                request.status = 'Approved';
+                request.notes = `ปฏิเสธการคืนโดย ${adminUser}: ${reason || '-'}`;
+            }
+        } else {
+            request.status = 'Rejected';
+            request.notes = `ปฏิเสธโดย ${adminUser}: ${reason || '-'}`;
+        }
+
+        await request.save();
         await logAdminAction(adminUser, 'Approval', `ปฏิเสธคำขอ ${requestId}`);
         sendPushMessage(request, 'ปฏิเสธคำขอ'); 
         res.json({ success: true });
@@ -1092,7 +1224,11 @@ app.post('/api/admin/return-only', async (req, res) => {
     try {
         const { requestId, returnCondition, damageReason, adminUser } = req.body;
         const request = await Request.findOne({ requestId });
+        if (!request) return res.status(404).json({ error: 'ไม่พบคำขอคืนนี้' });
+        if (request.status !== 'Pending Return') return res.status(400).json({ error: 'คำขอนี้ไม่ได้อยู่ในสถานะรอรับคืน' });
+
         const stock = await Stock.findOne({ itemType: request.itemType, size: request.size });
+        if (!stock) return res.status(404).json({ error: 'ไม่พบพัสดุในระบบ' });
         
         const targetField = returnCondition === 'Used' ? 'usedStock' : 'damagedStock';
         const transactionType = returnCondition === 'Used' ? 'RETURN-USED' : 'RETURN-DAMAGED';
@@ -1103,7 +1239,10 @@ app.post('/api/admin/return-only', async (req, res) => {
         const reqUserReturn = await User.findOne({ name: request.requesterName }).lean();
         const returnLabel = reqUserReturn ? `${request.requesterName} (${reqUserReturn.username})` : request.requesterName;
         await new StockTransaction({ itemType: request.itemType, size: request.size, transactionType, quantity: request.quantity, reason: `รับคืนจาก ${returnLabel}`, adminUser }).save();
-        request.status = 'Returned'; request.notes = `รับคืนโดย ${adminUser} (สภาพ: ${returnCondition})`; await request.save();
+        request.status = 'Returned';
+        request.notes = `รับคืนโดย ${adminUser} (สภาพ: ${returnCondition}${damageReason ? ' - ' + damageReason : ''})`;
+        await request.save();
+        await logAdminAction(adminUser, 'Return', `รับคืนพัสดุ ${requestId} (${returnCondition})`);
         sendPushMessage(request, 'อนุมัติคำขอ'); 
         res.json({ success: true });
     } catch (err) { res.status(500).json({ error: err.message }); }
@@ -1113,23 +1252,33 @@ app.post('/api/admin/return-disburse', async (req, res) => {
     try {
         const { requestId, returnCondition, disbursementType, damageReason, adminUser } = req.body;
         const request = await Request.findOne({ requestId });
+        if (!request) return res.status(404).json({ error: 'ไม่พบคำขอเปลี่ยนนี้' });
+        if (request.status !== 'Pending Return') return res.status(400).json({ error: 'คำขอนี้ไม่ได้อยู่ในสถานะรอรับคืน/เปลี่ยน' });
+
         const stock = await Stock.findOne({ itemType: request.itemType, size: request.size });
+        if (!stock) return res.status(404).json({ error: 'ไม่พบพัสดุในระบบ' });
         
-        if (disbursementType === 'New' && stock.newStock < request.quantity) return res.status(400).json({ error: 'สต๊อกของใหม่ไม่พอสำหรับเปลี่ยน' });
+        const outField = disbursementType === 'Used' ? 'usedStock' : 'newStock';
+        if (stock[outField] < request.quantity) {
+            return res.status(400).json({ error: `สต๊อก${disbursementType === 'Used' ? 'มือสอง' : 'ของใหม่'}ไม่พอสำหรับเปลี่ยน` });
+        }
 
         const targetField = returnCondition === 'Used' ? 'usedStock' : 'damagedStock';
         const tTypeIn = returnCondition === 'Used' ? 'RETURN-USED' : 'RETURN-DAMAGED';
         stock[targetField] += request.quantity;
+        stock[outField] -= request.quantity;
+        await stock.save();
+
         const reqUserDisburse = await User.findOne({ name: request.requesterName }).lean();
         const disburseLabel = reqUserDisburse ? `${request.requesterName} (${reqUserDisburse.username})` : request.requesterName;
         await new StockTransaction({ itemType: request.itemType, size: request.size, transactionType: tTypeIn, quantity: request.quantity, reason: `รับคืนจาก ${disburseLabel}`, adminUser }).save();
+        await new StockTransaction({ itemType: request.itemType, size: request.size, transactionType: disbursementType === 'Used' ? 'OUT-USED' : 'OUT', quantity: -Math.abs(request.quantity), reason: `เบิกจ่ายทดแทนให้ ${disburseLabel}`, adminUser }).save();
 
-        stock.newStock -= request.quantity;
-        await stock.save();
-        await new StockTransaction({ itemType: request.itemType, size: request.size, transactionType: 'OUT', quantity: -Math.abs(request.quantity), reason: `เบิกจ่ายทดแทนให้ ${disburseLabel}`, adminUser }).save();
-
-        request.status = 'Returned'; request.notes = `รับคืน(${returnCondition}) และเบิกของใหม่ให้แล้ว`; await request.save();
+        request.status = 'Returned';
+        request.notes = `รับคืน(${returnCondition}${damageReason ? ' - ' + damageReason : ''}) และจ่ายทดแทน(${disbursementType === 'Used' ? 'มือสอง' : 'ของใหม่'})แล้ว`;
+        await request.save();
         const newReq = await new Request({ requestId: generateRequestId(), requesterName: request.requesterName, department: request.department, itemType: request.itemType, size: request.size, quantity: request.quantity, reason: `ทดแทนของชำรุด`, status: 'Approved' }).save();
+        await logAdminAction(adminUser, 'Return & Replace', `รับคืนและจ่ายทดแทน ${requestId}`);
         
         sendPushMessage(newReq, 'อนุมัติคำขอ'); 
         res.json({ success: true });

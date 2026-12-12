@@ -39,6 +39,12 @@ async function initializeLiff() {
         const data = await response.json();
 
         if (response.ok) {
+            if (data.mustChangePassword) {
+                sessionStorage.setItem('tempUser', JSON.stringify(data));
+                alert('กรุณาตั้งรหัสผ่านใหม่ก่อนเข้าใช้งานระบบ');
+                window.location.replace('../index.html');
+                return;
+            }
             // ผูกบัญชีแล้ว บันทึกข้อมูลลง sessionStorage แล้วพาไปหน้าจอง
             sessionStorage.setItem('currentUser', JSON.stringify(data));
             window.location.replace('waterpark.html');
@@ -69,6 +75,7 @@ function setupBindForm(lineUserId) {
 
     bindForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        document.getElementById('error-message')?.classList.add('hidden');
         
         const username = document.getElementById('bind-username').value.trim();
         const password = document.getElementById('bind-password').value.trim();
@@ -90,6 +97,12 @@ function setupBindForm(lineUserId) {
             const data = await response.json();
 
             if (response.ok) {
+                if (data.mustChangePassword) {
+                    sessionStorage.setItem('tempUser', JSON.stringify(data));
+                    alert('ผูกบัญชีสำเร็จ กรุณาตั้งรหัสผ่านใหม่ก่อนเข้าใช้งานระบบ');
+                    window.location.replace('../index.html');
+                    return;
+                }
                 // ผูกบัญชีสำเร็จ
                 sessionStorage.setItem('currentUser', JSON.stringify(data));
                 window.location.replace('waterpark.html');

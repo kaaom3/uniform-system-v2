@@ -11,10 +11,10 @@ const API_BASE_URL = isFileProtocol
 window.API_BASE_URL = API_BASE_URL;
 
 const storedUser = sessionStorage.getItem('currentUser');
-if (!storedUser) {
-    window.location.href = 'index.html'; 
+const currentUser = storedUser ? JSON.parse(storedUser) : null;
+if (!currentUser) {
+    window.location.href = 'index.html';
 }
-const currentUser = JSON.parse(storedUser);
 
 const WPState = {
     tier: 'Tier1_Staff',
@@ -80,6 +80,7 @@ function getEffectiveBookingBounds() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    if (!currentUser) return;
     document.getElementById('wp-user-name').textContent = currentUser.name;
 
     const bounds = getEffectiveBookingBounds();
@@ -128,6 +129,9 @@ function checkUrgentDate() {
 
 async function apiCall(endpoint, method = 'GET', body = null) {
     const options = { method, headers: {} };
+    if (currentUser?.token) {
+        options.headers['Authorization'] = `Bearer ${currentUser.token}`;
+    }
     if (body) {
         if (body instanceof FormData) {
             options.body = body; 
@@ -716,19 +720,17 @@ function renderHistory(bookings) {
     });
 }
 
-window.openWpHistoryModal = function() {
-    const m = document.getElementById('wp-history-modal');
-    const c = document.getElementById('wp-history-modal-container');
-    if(!m) return;
-    m.classList.remove('hidden');
-    setTimeout(() => { m.classList.remove('opacity-0'); c.classList.remove('scale-95'); }, 10);
+window.loadWaterparkHistory = loadWaterparkDashboard;
+
+if (typeof window.openWpHistoryModal !== 'function') {
+    window.openWpHistoryModal = function() {
+        if (typeof switchTab === 'function') switchTab('tab-history');
+    };
 }
-window.closeWpHistoryModal = function() {
-    const m = document.getElementById('wp-history-modal');
-    const c = document.getElementById('wp-history-modal-container');
-    if(!m) return;
-    m.classList.add('opacity-0'); c.classList.add('scale-95');
-    setTimeout(() => { m.classList.add('hidden'); }, 300);
+if (typeof window.closeWpHistoryModal !== 'function') {
+    window.closeWpHistoryModal = function() {
+        if (typeof switchTab === 'function') switchTab('tab-booking');
+    };
 }
 
 function setupEventListeners() {
@@ -748,8 +750,8 @@ function setupEventListeners() {
         toggleContainer.classList.remove('hidden');
     });
 
-    // นำเข้าตะกร้าญาติ (เตรียมบันทึก)
-    document.getElementById('wp-btn-add-rel')?.addEventListener('click', async (e) => {
+    // นำเข้าตะกร้าญาติ (เตรียมบันทึก) - รองรับทั้งกดปุ่มและการกด Enter ในฟอร์ม
+    const handleAddRelToCart = async (e) => {
         e.preventDefault();
         
         const nameInput = document.getElementById('wp-rel-name').value.trim();
@@ -759,14 +761,19 @@ function setupEventListeners() {
         const file = fileInput.files[0];
         
         if (!nameInput || !idCardNoInput || !file) return showNotification('กรุณากรอกข้อมูลและแนบรูปให้ครบถ้วน', 'error');
-        if (idCardNoInput.length !== 13) return showNotification('เลขบัตรประชาชนต้องมี 13 หลัก', 'error');
+        if (!/^\d{13}$/.test(idCardNoInput)) return showNotification('เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลัก', 'error');
         if (file.size > 2 * 1024 * 1024) return showNotification('ขนาดไฟล์รูปภาพต้องไม่เกิน 2 MB', 'error');
         
         const totalCount = WPState.relatives.length + WPState.relativesCart.length;
         if (totalCount >= 8) return showNotification('โควต้าลงทะเบียนญาติครบ 8 คนแล้ว', 'error');
 
         showNotification('กำลังประมวลผลรูปภาพและประทับลายน้ำ (PDPA)...', 'info');
-        const watermarked = await addWatermarkToImage(file);
+        let watermarked;
+        try {
+            watermarked = await addWatermarkToImage(file);
+        } catch (imgErr) {
+            return showNotification(imgErr.message || 'ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาเลือกไฟล์ JPG/PNG', 'error');
+        }
 
         WPState.relativesCart.push({
             fullName: nameInput,
@@ -782,7 +789,10 @@ function setupEventListeners() {
         fileInput.value = '';
         
         renderRelativesCart();
-    });
+    };
+    const relForm = document.getElementById('wp-add-rel-form');
+    if (relForm) relForm.addEventListener('submit', handleAddRelToCart);
+    else document.getElementById('wp-btn-add-rel')?.addEventListener('click', handleAddRelToCart);
 
     // กดลบออกจากตะกร้าญาติ
     document.addEventListener('click', (e) => {
@@ -797,7 +807,7 @@ function setupEventListeners() {
 
     // กดยืนยันอัปโหลดลงทะเบียนญาติทั้งหมด
     document.getElementById('wp-btn-save-all-rels')?.addEventListener('click', async (e) => {
-        const btn = e.target;
+        const btn = e.currentTarget;
         if (btn.disabled || btn.dataset.isProcessing === 'true') return;
         if (WPState.relativesCart.length === 0) return;
 
@@ -806,7 +816,8 @@ function setupEventListeners() {
 
         let successCount = 0;
         try {
-            for (const item of WPState.relativesCart) {
+            while (WPState.relativesCart.length > 0) {
+                const item = WPState.relativesCart[0];
                 const formData = new FormData(); formData.append('image', item.file);
                 const uploadRes = await apiCall('/api/upload', 'POST', formData);
                 
@@ -817,14 +828,17 @@ function setupEventListeners() {
                     idCardExpiry: item.idCardExpiry, 
                     idCardImageUrl: uploadRes.imageUrl
                 });
+                URL.revokeObjectURL(item.localUrl);
+                WPState.relativesCart.shift();
                 successCount++;
             }
             
             showNotification(`ลงทะเบียนญาติสำเร็จ ${successCount} รายการ`, 'success');
-            WPState.relativesCart = [];
             renderRelativesCart();
             loadWaterparkDashboard(); 
-        } catch(err) { 
+        } catch(err) {
+            renderRelativesCart();
+            if (successCount > 0) loadWaterparkDashboard();
             showNotification(err.message, 'error'); 
         } finally { 
             showLoadingButton(btn, false, 'บันทึกรายชื่อทั้งหมดสู่ระบบ'); 
@@ -865,13 +879,21 @@ function setupEventListeners() {
             renderCart();
         }
         else if (e.target.matches('.cancel-wp-btn')) {
-            const id = e.target.dataset.id;
+            const cancelBtn = e.target;
+            if (cancelBtn.disabled || cancelBtn.dataset.isProcessing === 'true') return;
+            const id = cancelBtn.dataset.id;
             if(confirm('คุณแน่ใจหรือไม่ที่จะ "ยกเลิกคำขอ" จองสวนน้ำรายการนี้?')) {
+                cancelBtn.dataset.isProcessing = 'true';
+                cancelBtn.disabled = true;
                 try {
                     await apiCall(`/api/waterpark/cancel/${id}`, 'PUT');
                     showNotification('ยกเลิกคำขอสำเร็จ', 'success');
                     loadWaterparkDashboard();
-                } catch(err) { showNotification(err.message, 'error'); }
+                } catch(err) {
+                    showNotification(err.message, 'error');
+                    cancelBtn.dataset.isProcessing = 'false';
+                    cancelBtn.disabled = false;
+                }
             }
         }
         else if (e.target.matches('.edit-wp-btn') || e.target.closest('.edit-wp-btn')) {
@@ -928,7 +950,7 @@ function setupEventListeners() {
         const file = fileInput.files[0];
         
         if (!nameInput || !idCardNoInput || !idCardExpInput || !file) return showNotification('กรุณากรอกข้อมูลและแนบรูปให้ครบถ้วน', 'error');
-        if (idCardNoInput.length !== 13) return showNotification('เลขบัตรต้องมี 13 หลัก', 'error');
+        if (!/^\d{13}$/.test(idCardNoInput)) return showNotification('เลขบัตรต้องเป็นตัวเลข 13 หลัก', 'error');
         if (WPState.cart.find(c => c.fullName === nameInput)) return showNotification('เพิ่มรายชื่อนี้ไปแล้ว', 'error');
         if (file.size > 2 * 1024 * 1024) return showNotification('ขนาดไฟล์รูปภาพต้องไม่เกิน 2 MB', 'error');
 
@@ -936,7 +958,12 @@ function setupEventListeners() {
         if (btnId === 'wp-btn-add-guest' && btn.dataset.forceDiscount === 'true') forceDisc = true;
 
         showNotification('กำลังประมวลผลรูปภาพและประทับลายน้ำ (PDPA)...', 'info');
-        const watermarked = await addWatermarkToImage(file);
+        let watermarked;
+        try {
+            watermarked = await addWatermarkToImage(file);
+        } catch (imgErr) {
+            return showNotification(imgErr.message || 'ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาเลือกไฟล์ JPG/PNG', 'error');
+        }
 
         WPState.cart.push({ 
             fullName: nameInput, 
@@ -963,7 +990,7 @@ function setupEventListeners() {
 
     // ยืนยันการจองสิทธิ์ (อัปโหลดรูปรวดเดียว)
     document.getElementById('wp-btn-submit')?.addEventListener('click', async (e) => {
-        const btn = e.target;
+        const btn = e.currentTarget;
         if (btn.disabled || btn.dataset.isProcessing === 'true') return;
         
         const visitDate = document.getElementById('wp-visit-date').value;
@@ -1041,7 +1068,10 @@ function setupEventListeners() {
         } catch(err) { 
             showNotification(err.message, 'error'); 
         } finally {
-            showLoadingButton(btn, false, '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg> ยืนยันการจองสิทธิ์');
+            const resetLabel = WPState.editingBookingId
+                ? '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg> บันทึกการแก้ไขคำขอ'
+                : '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg> ยืนยันการจองสิทธิ์';
+            showLoadingButton(btn, false, resetLabel);
             btn.dataset.isProcessing = 'false';
         }
     });
@@ -1092,8 +1122,10 @@ function showNotification(msg, type='success') {
     const el = document.getElementById('notification');
     if(!el) { alert(msg); return; }
     document.getElementById('notification-message').innerHTML = msg.replace(/\n/g, '<br>');
-    el.classList.remove('bg-red-500', 'bg-emerald-500', 'hidden'); 
-    el.classList.add(type === 'error' ? 'bg-red-500' : 'bg-emerald-500');
+    el.classList.remove('bg-slate-800', 'bg-red-500', 'bg-emerald-500', 'bg-sky-600', 'hidden');
+    if (type === 'error') el.classList.add('bg-red-500');
+    else if (type === 'info') el.classList.add('bg-sky-600');
+    else el.classList.add('bg-emerald-500');
     setTimeout(() => el.classList.add('hidden'), 5000);
 }
 
@@ -1118,9 +1150,11 @@ function getImageUrl(url) {
 
 // ================= WATERMARK PDPA =================
 async function addWatermarkToImage(file) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
         const img = new Image();
         const reader = new FileReader();
+        reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
+        img.onerror = () => reject(new Error('รูปแบบรูปภาพไม่รองรับ (แนะนำ JPG หรือ PNG)'));
         reader.onload = (e) => {
             img.src = e.target.result;
             img.onload = () => {
@@ -1153,6 +1187,7 @@ async function addWatermarkToImage(file) {
                 ctx.fillText(text, 0, -canvas.height / 2);
 
                 canvas.toBlob((blob) => {
+                    if (!blob) return reject(new Error('ไม่สามารถประมวลผลรูปภาพได้'));
                     const newFile = new File([blob], file.name, { type: 'image/jpeg', lastModified: Date.now() });
                     resolve({ file: newFile, url: URL.createObjectURL(blob) });
                 }, 'image/jpeg', 0.85);

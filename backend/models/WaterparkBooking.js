@@ -35,6 +35,8 @@ const approvalHistorySchema = new mongoose.Schema({
 const waterparkBookingSchema = new mongoose.Schema({
     bookingId: { type: String, required: true, unique: true },
     username: { type: String, required: true },
+    employeeName: { type: String, default: '' },
+    department: { type: String, default: '' },
     visitDate: { type: Date, required: true },
     isEmployeeEntering: { type: Boolean, default: true },
     guests: [guestSchema],

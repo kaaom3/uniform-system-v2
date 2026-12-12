@@ -12,6 +12,8 @@ const https = require('https');
 const path = require('path'); 
 const fs = require('fs');     
 const jwt = require('jsonwebtoken');
+const { decrypt, maskIdCard } = require('../utils/crypto');
+const { escapeRegex } = require('../utils/auth');
 const {
     getBangkokParts,
     parseBangkokDateStr,
@@ -22,6 +24,26 @@ const {
     isWithinTimeRange,
     getOrCreateSystemSettings
 } = require('../utils/timeHelper');
+
+function getBangkokDayBounds(dateStr) {
+    return {
+        start: new Date(`${dateStr}T00:00:00+07:00`),
+        end: new Date(`${dateStr}T23:59:59.999+07:00`)
+    };
+}
+
+function getBangkokMonthBounds(monthKey) {
+    const [yStr, mStr] = String(monthKey).split('-');
+    const y = parseInt(yStr, 10);
+    const m = parseInt(mStr, 10);
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const mm = String(m).padStart(2, '0');
+    const dd = String(lastDay).padStart(2, '0');
+    return {
+        start: new Date(`${y}-${mm}-01T00:00:00+07:00`),
+        end: new Date(`${y}-${mm}-${dd}T23:59:59.999+07:00`)
+    };
+}
 
 // นำเข้าไลบรารี googleapis
 const { google } = require('googleapis');
@@ -157,8 +179,14 @@ async function resolveBookingApprovers(tier, username, department) {
 }
 
 async function verifyWaterparkApprovalActor(booking, actorUsername) {
+    if (booking.status !== 'Pending_Head' && booking.status !== 'Pending_HR') {
+        return { ok: false, status: 400, message: 'รายการนี้ถูกดำเนินการไปแล้ว หรือไม่ได้อยู่ในสถานะรออนุมัติ' };
+    }
     const actorUser = await User.findOne({ username: actorUsername }).lean();
     if (booking.isT5Approval) {
+        if (booking.status !== 'Pending_Head') {
+            return { ok: false, status: 400, message: 'รายการนี้ถูกดำเนินการไปแล้ว' };
+        }
         if (!actorUser || !actorUser.isT5Approver) {
             return { ok: false, status: 403, message: 'รายการระดับ T5 ดำเนินการได้เฉพาะผู้อนุมัติระดับ T5 เท่านั้น' };
         }
@@ -168,6 +196,9 @@ async function verifyWaterparkApprovalActor(booking, actorUsername) {
         return { ok: true, actorUser };
     }
     if (booking.isExecutiveApproval) {
+        if (booking.status !== 'Pending_Head') {
+            return { ok: false, status: 400, message: 'รายการนี้ถูกดำเนินการไปแล้ว' };
+        }
         if (!actorUser || !actorUser.isExecutiveApprover) {
             return { ok: false, status: 403, message: 'รายการระดับ T3/T4 ดำเนินการได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น' };
         }
@@ -359,6 +390,9 @@ router.get('/email-action', async (req, res) => {
             await booking.save();
             return res.send(renderHtml('❌ ปฏิเสธคำขอสำเร็จ', `คุณได้ปฏิเสธคำขอของ <b>${booking.username}</b> เรียบร้อยแล้ว`, '#ef4444'));
         }
+        else {
+            return res.send(renderHtml('❌ คำสั่งไม่ถูกต้อง', 'ไม่พบคำสั่งดำเนินการที่ระบุในลิงก์', '#ef4444'));
+        }
 
     } catch (err) {
         return res.send(renderHtml('❌ ลิงก์หมดอายุหรือไม่ถูกต้อง', 'ลิงก์นี้หมดอายุหรือข้อมูลไม่ถูกต้อง กรุณาเข้าระบบเพื่อทำรายการแทน', '#ef4444'));
@@ -467,7 +501,13 @@ router.delete('/relatives/:id', async (req, res) => {
         }
         
         if (relative.idCardImageUrl && relative.idCardImageUrl !== 'DELETED') {
-            await deleteCloudinaryImage(relative.idCardImageUrl);
+            const isStillReferenced = await WaterparkBooking.exists({
+                status: { $in: ['Pending_Head', 'Pending_HR', 'Approved', 'Returned'] },
+                'guests.idCardImageUrl': relative.idCardImageUrl
+            });
+            if (!isStillReferenced) {
+                await deleteCloudinaryImage(relative.idCardImageUrl);
+            }
         }
 
         await WaterparkRelative.updateOne(
@@ -482,6 +522,15 @@ router.delete('/relatives/:id', async (req, res) => {
 router.post('/book', async (req, res) => {
     try {
         const { username, visitDate, isEmployeeEntering, guests, urgentReason } = req.body;
+        if (req.authUser && req.authUser.role !== 'admin' && req.authUser.username !== username) {
+            return res.status(403).json({ error: 'ไม่มีสิทธิ์ทำรายการแทนผู้ใช้อื่น' });
+        }
+        if (!Array.isArray(guests)) {
+            return res.status(400).json({ error: 'รูปแบบรายชื่อผู้ติดตามไม่ถูกต้อง' });
+        }
+        if (!isEmployeeEntering && guests.length === 0) {
+            return res.status(400).json({ error: 'กรุณาเพิ่มพนักงาน หรือ ผู้ติดตาม อย่างน้อย 1 คน' });
+        }
 
         let ruleCheck;
         try {
@@ -678,7 +727,16 @@ router.put('/book/:id', async (req, res) => {
 
         const booking = await WaterparkBooking.findById(req.params.id);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
+        if (booking.username !== username || (req.authUser && req.authUser.role !== 'admin' && req.authUser.username !== booking.username)) {
+            return res.status(403).json({ error: 'ไม่มีสิทธิ์แก้ไขคำขอของผู้อื่น' });
+        }
         if (booking.status !== 'Returned') return res.status(400).json({ error: 'คำขอนี้ไม่ได้อยู่ในสถานะที่แก้ไขได้' });
+        if (!Array.isArray(guests)) {
+            return res.status(400).json({ error: 'รูปแบบรายชื่อผู้ติดตามไม่ถูกต้อง' });
+        }
+        if (!isEmployeeEntering && guests.length === 0) {
+            return res.status(400).json({ error: 'กรุณาเพิ่มพนักงาน หรือ ผู้ติดตาม อย่างน้อย 1 คน' });
+        }
 
         let ruleCheck;
         try {
@@ -872,6 +930,9 @@ router.put('/book/:id', async (req, res) => {
 router.post('/admin/affiliate-book', async (req, res) => {
     try {
         const { affiliateName, affiliateCompany, affiliateIdCard, affiliateIdCardImageUrl, visitDate, guests, adminUser } = req.body;
+        if (!Array.isArray(guests)) {
+            return res.status(400).json({ error: 'รูปแบบรายชื่อผู้ติดตามไม่ถูกต้อง' });
+        }
         const visitDateStr = parseBangkokDateStr(visitDate);
         const visit = visitDateStr ? toBangkokStorageDate(visitDateStr) : new Date(visitDate);
         visit.setHours(0,0,0,0);
@@ -918,6 +979,9 @@ router.put('/cancel/:id', async (req, res) => {
     try {
         const booking = await WaterparkBooking.findById(req.params.id);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
+        if (req.authUser && req.authUser.role !== 'admin' && req.authUser.username !== booking.username) {
+            return res.status(403).json({ error: 'ไม่มีสิทธิ์ยกเลิกรายการของผู้อื่น' });
+        }
         
         if (booking.status !== 'Pending_Head' && booking.status !== 'Pending_HR' && booking.status !== 'Returned') {
             return res.status(400).json({ error: 'ไม่สามารถยกเลิกได้ เนื่องจากรายการถูกดำเนินการไปแล้ว' });
@@ -936,13 +1000,26 @@ router.get('/approvals/pending', async (req, res) => {
         const { username, role } = req.query;
         let query = {};
         
+        const escapedUser = escapeRegex(username);
         if (role === 'admin') {
             query.status = { $in: ['Pending_Head', 'Pending_HR'] };
         } else {
             const actorDoc = await User.findOne({ username }).lean();
             const orConds = [
-                { status: 'Pending_Head', headApprover: { $regex: new RegExp(`\\b${username}\\b`) } }
+                { status: 'Pending_Head', headApprover: { $regex: new RegExp(`(?:^|,)${escapedUser}(?:,|$)`) } }
             ];
+            if (actorDoc && actorDoc.isHeadApprover && actorDoc.department) {
+                const deptUsers = await User.find({ department: actorDoc.department, username: { $ne: username } }).select('username').lean();
+                const deptUsernames = deptUsers.map(u => u.username);
+                if (deptUsernames.length > 0) {
+                    orConds.push({
+                        status: 'Pending_Head',
+                        isExecutiveApproval: { $ne: true },
+                        isT5Approval: { $ne: true },
+                        username: { $in: deptUsernames }
+                    });
+                }
+            }
             if (actorDoc && actorDoc.isExecutiveApprover) {
                 orConds.push({ status: 'Pending_Head', isExecutiveApproval: true, username: { $ne: username } });
             }
@@ -955,32 +1032,37 @@ router.get('/approvals/pending', async (req, res) => {
             query.$or = orConds;
         }
 
-        const bookings = await WaterparkBooking.find(query).sort({ createdAt: 1 }).lean();
+        const rawBookings = await WaterparkBooking.find(query).sort({ createdAt: 1 });
+        const ownerUsernames = [...new Set(rawBookings.map(b => b.username).filter(u => u && u !== 'AFFILIATE'))];
+        const owners = ownerUsernames.length > 0 ? await User.find({ username: { $in: ownerUsernames } }).select('username name department').lean() : [];
+        const ownerMap = new Map(owners.map(u => [u.username, u]));
 
-        const today = new Date();
-        today.setHours(0,0,0,0);
+        const bangkokTodayStr = getBangkokParts().dateStr;
+        const bookings = [];
 
-        for (let b of bookings) {
+        for (let bDoc of rawBookings) {
+            const b = bDoc.toJSON();
+            const owner = ownerMap.get(b.username);
+            if (!b.employeeName) b.employeeName = owner?.name || b.affiliateName || b.username;
+            if (!b.department) b.department = owner?.department || (b.bookingType === 'AFFILIATE' ? b.affiliateCompany : '-') || '-';
+
             for (let g of b.guests) {
+                if (g.idCardNumber) g.idCardNumber = maskIdCard(decrypt(g.idCardNumber));
                 let expiryDateToCheck = g.idCardExpiry;
-                
+
                 if (!expiryDateToCheck) {
                     const rel = await WaterparkRelative.findOne({ username: b.username, fullName: g.fullName, isActive: true });
                     if (rel) expiryDateToCheck = rel.idCardExpiry;
                 }
 
                 if (expiryDateToCheck) {
-                    const expDate = new Date(expiryDateToCheck);
-                    expDate.setHours(0,0,0,0);
-                    if (expDate < today) {
-                        g.isExpired = true; 
-                    } else {
-                        g.isExpired = false;
-                    }
+                    const expStr = parseBangkokDateStr(expiryDateToCheck);
+                    g.isExpired = Boolean(expStr && expStr < bangkokTodayStr);
                 } else {
                     g.isExpired = false;
                 }
             }
+            bookings.push(b);
         }
 
         res.json(bookings);
@@ -1003,9 +1085,7 @@ router.post('/approvals/action', async (req, res) => {
             booking.rejectReason = `ปฏิเสธโดย ${adminUser}: ${reason}`;
             booking.approvalHistory.push({ action: 'REJECTED', actor: adminUser, note: `ปฏิเสธ: ${reason}` });
         } else if (action === 'APPROVE') {
-            
-            const today = new Date();
-            today.setHours(0,0,0,0);
+            const bangkokTodayStr = getBangkokParts().dateStr;
             let hasExpired = false;
             
             for (let g of booking.guests) {
@@ -1015,9 +1095,8 @@ router.post('/approvals/action', async (req, res) => {
                     if (rel) exp = rel.idCardExpiry;
                 }
                 if (exp) {
-                    const eDate = new Date(exp);
-                    eDate.setHours(0,0,0,0);
-                    if (eDate < today) {
+                    const expStr = parseBangkokDateStr(exp);
+                    if (expStr && expStr < bangkokTodayStr) {
                         hasExpired = true;
                         break;
                     }
@@ -1041,6 +1120,8 @@ router.post('/approvals/action', async (req, res) => {
                 booking.status = 'Pending_HR';
                 booking.approvalHistory.push({ action: 'HEAD_APPROVED', actor: adminUser, note: 'หัวหน้าแผนกตรวจสอบและอนุมัติแล้ว' });
             }
+        } else {
+            return res.status(400).json({ error: 'คำสั่ง action ไม่ถูกต้อง' });
         }
 
         await booking.save();
@@ -1082,20 +1163,20 @@ router.get('/reports/by-month', async (req, res) => {
         const monthParam = req.query.month; // Expected format: YYYY-MM
         if (!monthParam) return res.status(400).json({ error: 'กรุณาระบุเดือน (YYYY-MM)' });
 
-        const [year, month] = monthParam.split('-');
-        const startOfMonth = new Date(year, month - 1, 1, 0, 0, 0);
-        const endOfMonth = new Date(year, month, 0, 23, 59, 59);
+        if (!/^\d{4}-\d{2}$/.test(monthParam)) return res.status(400).json({ error: 'รูปแบบเดือนต้องเป็น YYYY-MM' });
+        const { start: startOfMonth, end: endOfMonth } = getBangkokMonthBounds(monthParam);
 
         const bookings = await WaterparkBooking.find({
             visitDate: { $gte: startOfMonth, $lte: endOfMonth },
             status: 'Approved'
         });
 
-        // Group by date string (YYYY-MM-DD)
+        // Group by Bangkok date string (YYYY-MM-DD)
         const summaryMap = {};
 
         bookings.forEach(b => {
-            const dateStr = b.visitDate.toISOString().split('T')[0];
+            const dateStr = parseBangkokDateStr(b.visitDate);
+            if (!dateStr) return;
             if (!summaryMap[dateStr]) {
                 summaryMap[dateStr] = {
                     date: dateStr,
@@ -1127,9 +1208,9 @@ router.get('/reports/by-date', async (req, res) => {
         const dateParam = req.query.date;
         if (!dateParam) return res.status(400).json({ error: 'กรุณาระบุวันที่' });
 
-        const targetDate = new Date(dateParam);
-        const startOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 0, 0, 0);
-        const endOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 23, 59, 59);
+        const targetDateStr = parseBangkokDateStr(dateParam);
+        if (!targetDateStr) return res.status(400).json({ error: 'รูปแบบวันที่ไม่ถูกต้อง' });
+        const { start: startOfDay, end: endOfDay } = getBangkokDayBounds(targetDateStr);
 
         const bookings = await WaterparkBooking.find({
             visitDate: { $gte: startOfDay, $lte: endOfDay },
@@ -1172,6 +1253,7 @@ router.get('/reports/by-date', async (req, res) => {
             reportData.push({
                 _id: b._id,
                 bookingId: b.bookingId,
+                username: b.username,
                 department: dept,
                 employeeName: empName,
                 isEmployeeEntering: b.isEmployeeEntering,
@@ -1193,12 +1275,12 @@ router.put('/admin/cancel/:id', async (req, res) => {
         const booking = await WaterparkBooking.findById(req.params.id);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
 
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const visit = new Date(booking.visitDate);
-        visit.setHours(0,0,0,0);
-        
-        if (visit <= today) {
+        if (req.authUser && req.authUser.role !== 'admin') {
+            return res.status(403).json({ error: 'เฉพาะ Admin เท่านั้นที่ยกเลิกรายการได้' });
+        }
+        const bangkokTodayStr = getBangkokParts().dateStr;
+        const visitStr = parseBangkokDateStr(booking.visitDate);
+        if (visitStr && visitStr <= bangkokTodayStr) {
             return res.status(400).json({ error: 'ไม่สามารถยกเลิกได้ เนื่องจากถึงวันที่ขอเข้าใช้บริการแล้ว' });
         }
 
@@ -1217,12 +1299,12 @@ router.put('/admin/remove-guest/:id', async (req, res) => {
         const booking = await WaterparkBooking.findById(req.params.id);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
 
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const visit = new Date(booking.visitDate);
-        visit.setHours(0,0,0,0);
-        
-        if (visit <= today) {
+        if (req.authUser && req.authUser.role !== 'admin') {
+            return res.status(403).json({ error: 'เฉพาะ Admin เท่านั้นที่แก้ไขรายการได้' });
+        }
+        const bangkokTodayStr = getBangkokParts().dateStr;
+        const visitStr = parseBangkokDateStr(booking.visitDate);
+        if (visitStr && visitStr <= bangkokTodayStr) {
             return res.status(400).json({ error: 'ไม่สามารถแก้ข้อมูลได้ เนื่องจากถึงวันที่ขอเข้าใช้บริการแล้ว' });
         }
 
@@ -1279,7 +1361,12 @@ cron.schedule('0 17 * * 0', async () => {
             return;
         }
 
+        const bangkokTodayStr = getBangkokParts().dateStr;
+        const { start: bangkokTodayStart } = getBangkokDayBounds(bangkokTodayStr);
+
         const bookings = await WaterparkBooking.find({
+            visitDate: { $lt: bangkokTodayStart },
+            status: { $in: ['Approved', 'Rejected', 'Cancelled'] },
             $or: [
                 { 'guests.idCardImageUrl': { $regex: 'cloudinary\\.com|^/uploads/images/' } },
                 { affiliateIdCardImageUrl: { $regex: 'cloudinary\\.com|^/uploads/images/' } }
@@ -1361,14 +1448,15 @@ cron.schedule('0 17 * * 0', async () => {
             }
         }
 
-        doc.end();
-
-        const pdfBuffer = await new Promise((resolve) => {
+        const pdfPromise = new Promise((resolve) => {
             doc.on('end', () => {
                 resolve(Buffer.concat(buffers));
             });
         });
+        doc.end();
+        const pdfBuffer = await pdfPromise;
 
+        let shouldDeleteImages = !hasValidImages;
         if (hasValidImages) {
             try {
                 await sendEmailViaGmailAPI({
@@ -1378,17 +1466,20 @@ cron.schedule('0 17 * * 0', async () => {
                     text: 'นี่คืออีเมลอัตโนมัติจากระบบ\n\nแนบไฟล์รายงาน PDF ประจำสัปดาห์ สำหรับตรวจสอบรูปบัตรประชาชนบุคคลภายนอกที่เข้าใช้งานสวนน้ำ\nระบบได้ทำการส่งรูปและทำการ "ลบรูปออกจากระบบคลังภาพ" เรียบร้อยแล้วเพื่อความปลอดภัยของข้อมูล (PDPA)',
                     attachments: [
                         {
-                            filename: `Waterpark_Report_${new Date().toISOString().split('T')[0]}.pdf`,
+                            filename: `Waterpark_Report_${bangkokTodayStr}.pdf`,
                             content: pdfBuffer,
                             contentType: 'application/pdf'
                         }
                     ]
                 });
+                shouldDeleteImages = true;
                 console.log('[Cron Job] Weekly report email sent successfully.');
             } catch (err) {
-                console.error('[Cron Job] Weekly report email failed:', err.message);
+                console.error('[Cron Job] Weekly report email failed (images preserved for retry):', err.message);
             }
         }
+
+        if (!shouldDeleteImages) return;
 
         let deletedCount = 0;
         for (let b of bookings) {
@@ -1417,6 +1508,9 @@ cron.schedule('0 17 * * 0', async () => {
     } catch (error) {
         console.error('[Cron Job] Error during weekly cleanup:', error);
     }
+}, {
+    scheduled: true,
+    timezone: "Asia/Bangkok"
 });
 
 cron.schedule('0 8 * * *', async () => {
@@ -1430,9 +1524,8 @@ cron.schedule('0 8 * * *', async () => {
             return;
         }
 
-        const today = new Date();
-        const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0);
-        const endOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59);
+        const bangkokTodayStr = getBangkokParts().dateStr;
+        const { start: startOfDay, end: endOfDay } = getBangkokDayBounds(bangkokTodayStr);
 
         const bookings = await WaterparkBooking.find({
             visitDate: { $gte: startOfDay, $lte: endOfDay },
@@ -1467,12 +1560,13 @@ cron.schedule('0 8 * * *', async () => {
         doc.on('data', buffers.push.bind(buffers));
 
         const fontPath = path.join(__dirname, '../fonts/THSarabunNew.ttf');
-        if (fs.existsSync(fontPath)) {
+        const hasThaiFont = fs.existsSync(fontPath);
+        if (hasThaiFont) {
             doc.registerFont('THSarabunNew', fontPath);
             doc.font('THSarabunNew');
         }
 
-        const dateStr = today.toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
+        const dateStr = toBangkokStorageDate(bangkokTodayStr).toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Bangkok' });
 
         let y = 30;
 
@@ -1482,7 +1576,8 @@ cron.schedule('0 8 * * *', async () => {
 
         function drawTableHeader() {
             doc.rect(30, y, 780, 25).fillAndStroke('#f1f5f9', '#999999');
-            doc.fillColor('#000000').fontSize(14).font('THSarabunNew');
+            doc.fillColor('#000000').fontSize(14);
+            if (hasThaiFont) doc.font('THSarabunNew');
             
             doc.text('ลำดับ', 30, y + 6, { width: 40, align: 'center' });
             doc.text('ชื่อพนักงาน', 70, y + 6, { width: 115, align: 'center' });
@@ -1523,7 +1618,8 @@ cron.schedule('0 8 * * *', async () => {
         for (const dept of sortedDepts) {
             checkPageAdd(25);
             doc.rect(30, y, 780, 25).fillAndStroke('#e2e8f0', '#999999');
-            doc.fillColor('#000000').fontSize(14).font('THSarabunNew');
+            doc.fillColor('#000000').fontSize(14);
+            if (hasThaiFont) doc.font('THSarabunNew');
             doc.text(`แผนก: ${dept}`, 40, y + 6, { width: 760, align: 'left' });
             y += 25;
 
@@ -1597,11 +1693,11 @@ cron.schedule('0 8 * * *', async () => {
 
         doc.fontSize(12).fillColor('#666666').text(`พิมพ์โดย: ระบบอัตโนมัติ | เวลา: ${new Date().toLocaleString('th-TH')}`, 30, 560, { width: 780, align: 'right' });
 
-        doc.end();
-
-        const pdfBuffer = await new Promise((resolve) => {
+        const pdfPromise = new Promise((resolve) => {
             doc.on('end', () => resolve(Buffer.concat(buffers)));
         });
+        doc.end();
+        const pdfBuffer = await pdfPromise;
 
         try {
             await sendEmailViaGmailAPI({
@@ -1610,7 +1706,7 @@ cron.schedule('0 8 * * *', async () => {
                 subject: `[อัตโนมัติ] ใบลงนามรับสิทธิ์เข้าสวนน้ำประจำวัน (${dateStr})`,
                 text: `เรียน แผนก Admissions,\n\nระบบขอส่งไฟล์ "ใบลงนามผู้รับสิทธิ์สวัสดิการเข้าสวนน้ำ" ประจำวันนี้ (${dateStr})\nรูปแบบไฟล์ถูกจัดเตรียมในรูปแบบตาราง (แนวนอน) พร้อมให้สั่งพิมพ์ (Print) ทันทีครับ\n\n(อีเมลฉบับนี้ส่งโดยระบบอัตโนมัติ)`,
                 attachments: [{
-                    filename: `Admissions_Signature_Form_${today.toISOString().split('T')[0]}.pdf`,
+                    filename: `Admissions_Signature_Form_${bangkokTodayStr}.pdf`,
                     content: pdfBuffer,
                     contentType: 'application/pdf'
                 }]
@@ -1649,12 +1745,11 @@ router.post('/admin/proxy-book', async (req, res) => {
     try {
         const { targetUsername, visitDate, guests, adminUser } = req.body;
         
-        const today = new Date();
-        today.setHours(0,0,0,0);
-        const visit = new Date(visitDate);
-        visit.setHours(0,0,0,0);
-        
-        if (visit < today) return res.status(400).json({ error: 'ไม่สามารถทำรายการจองย้อนหลังได้' });
+        const bangkokTodayStr = getBangkokParts().dateStr;
+        const visitDateStr = parseBangkokDateStr(visitDate);
+        if (!visitDateStr) return res.status(400).json({ error: 'รูปแบบวันที่เข้าใช้บริการไม่ถูกต้อง' });
+        if (visitDateStr < bangkokTodayStr) return res.status(400).json({ error: 'ไม่สามารถทำรายการจองย้อนหลังได้' });
+        const visitStorageDate = toBangkokStorageDate(visitDateStr);
 
         const user = await User.findOne({ username: targetUsername });
         if (!user) return res.status(404).json({ error: 'ไม่พบผู้ใช้งาน' });
@@ -1680,7 +1775,9 @@ router.post('/admin/proxy-book', async (req, res) => {
         const newBooking = new WaterparkBooking({
             bookingId,
             username: user.username,
-            visitDate,
+            employeeName: user.name,
+            department: user.department || '-',
+            visitDate: visitStorageDate,
             isEmployeeEntering: true,
             guests: validGuests,
             totalFreeGuestsUsed: freeUsed,

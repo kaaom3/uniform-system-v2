@@ -42,6 +42,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 async function apiCall(endpoint, method = 'GET', body = null) {
     const options = { method, headers: {} };
+    if (AppState.currentUser?.token) {
+        options.headers['Authorization'] = `Bearer ${AppState.currentUser.token}`;
+    }
     if (body) {
         options.headers['Content-Type'] = 'application/json';
         options.body = JSON.stringify(body);
@@ -267,7 +270,7 @@ function showNotification(message, type = 'success') {
     const el = document.getElementById('notification');
     if(!el) return;
     document.getElementById('notification-message').innerHTML = message.replace(/\n/g, '<br>');
-    el.classList.remove('bg-red-500', 'bg-emerald-500', 'hidden'); 
+    el.classList.remove('bg-slate-800', 'bg-red-500', 'bg-emerald-500', 'hidden'); 
     el.classList.add(type === 'error' ? 'bg-red-500' : 'bg-emerald-500');
     setTimeout(() => el.classList.add('hidden'), type === 'error' ? 8000 : 4000);
 }
