@@ -278,7 +278,7 @@ app.post('/api/auth/login', async (req, res) => {
             role: user.role, 
             isHeadApprover: user.isHeadApprover, // ส่งสถานะหัวหน้าเพื่อใช้ใน Frontend
             isExecutiveApprover: user.isExecutiveApprover === true, // ส่งสถานะผู้อนุมัติระดับผู้บริหาร
-            isT5Approver: user.isT5Approver === true, // ส่งสถานะผู้อนุมัติระดับ T5 (พี่กอย)
+            isT5Approver: user.isT5Approver === true, // ส่งสถานะผู้อนุมัติระดับ T5 (พิเศษ)
             mustChangePassword: user.mustChangePassword 
         });
     } catch (err) { res.status(500).json({ error: 'Server Error' }); }

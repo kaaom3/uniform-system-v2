@@ -160,7 +160,7 @@ async function verifyWaterparkApprovalActor(booking, actorUsername) {
     const actorUser = await User.findOne({ username: actorUsername }).lean();
     if (booking.isT5Approval) {
         if (!actorUser || !actorUser.isT5Approver) {
-            return { ok: false, status: 403, message: 'รายการระดับ T5 ดำเนินการได้เฉพาะผู้อนุมัติระดับ T5 (พี่กอย) เท่านั้น' };
+            return { ok: false, status: 403, message: 'รายการระดับ T5 ดำเนินการได้เฉพาะผู้อนุมัติระดับ T5 เท่านั้น' };
         }
         if (actorUser.username === booking.username) {
             return { ok: false, status: 403, message: 'ไม่สามารถดำเนินการคำขอของตนเองได้' };
@@ -334,7 +334,7 @@ router.get('/email-action', async (req, res) => {
                 booking.status = 'Approved';
                 booking.hrApprover = headUser;
                 const emailNote = booking.isT5Approval
-                    ? 'ผู้อนุมัติระดับ T5 (พี่กอย) อนุมัติผ่าน Email (อนุมัติสมบูรณ์ทันที)'
+                    ? 'ผู้อนุมัติระดับ T5 อนุมัติผ่าน Email (อนุมัติสมบูรณ์ทันที)'
                     : 'ผู้บริหารอนุมัติผ่าน Email (อนุมัติสมบูรณ์ทันที)';
                 booking.approvalHistory.push({ action: 'HR_APPROVED', actor: headUser, note: emailNote });
                 await booking.save();
@@ -515,7 +515,7 @@ router.post('/book', async (req, res) => {
         } = await resolveBookingApprovers(tier, username, user.department);
 
         const createdNote = isT5Approval
-            ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (รออนุมัติจากพี่กอย - T5)'
+            ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (รออนุมัติระดับ T5)'
             : isExecutiveApproval
                 ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (รอผู้บริหารอนุมัติ)'
                 : 'พนักงานส่งคำขอจองสิทธิ์เข้าสวนน้ำ';
@@ -727,7 +727,7 @@ router.put('/book/:id', async (req, res) => {
         booking.rejectReason = '';
 
         const updatedNote = isT5Approval
-            ? 'แก้ไขคำขอและส่งใหม่ (รออนุมัติจากพี่กอย - T5)'
+            ? 'แก้ไขคำขอและส่งใหม่ (รออนุมัติระดับ T5)'
             : isExecutiveApproval
                 ? 'แก้ไขคำขอและส่งใหม่ (รอผู้บริหารอนุมัติ)'
                 : 'พนักงานแก้ไขคำขอและส่งใหม่';
@@ -849,7 +849,7 @@ router.put('/book/:id', async (req, res) => {
 
 router.post('/admin/affiliate-book', async (req, res) => {
     try {
-        const { affiliateName, affiliateCompany, affiliateIdCard, visitDate, guests, adminUser } = req.body;
+        const { affiliateName, affiliateCompany, affiliateIdCard, affiliateIdCardImageUrl, visitDate, guests, adminUser } = req.body;
         const visitDateStr = parseBangkokDateStr(visitDate);
         const visit = visitDateStr ? toBangkokStorageDate(visitDateStr) : new Date(visitDate);
         visit.setHours(0,0,0,0);
@@ -873,6 +873,7 @@ router.post('/admin/affiliate-book', async (req, res) => {
             affiliateName,
             affiliateCompany,
             affiliateIdCard: (affiliateIdCard || '').trim(),
+            affiliateIdCardImageUrl: affiliateIdCardImageUrl || '',
             visitDate: visit, 
             isEmployeeEntering: true, 
             guests: processedGuests,
@@ -935,6 +936,22 @@ router.get('/approvals/pending', async (req, res) => {
         today.setHours(0,0,0,0);
 
         for (let b of bookings) {
+            if (b.bookingType === 'AFFILIATE' && isStoredImageUrl(b.affiliateIdCardImageUrl)) {
+                hasValidImages = true;
+                externalGuestImages.add(b.affiliateIdCardImageUrl);
+                doc.fontSize(16).text(`รหัสการจอง (Booking ID): ${b.bookingId}`);
+                doc.fontSize(14).text(`พนักงานในเครือ: ${b.affiliateName} (เครือ ${b.affiliateCompany})`);
+                doc.text(`เลขบัตรประชาชน: ${b.affiliateIdCard || 'ไม่ระบุ'}`);
+                doc.moveDown(0.5);
+                const empImgBuffer = await fetchImageBuffer(b.affiliateIdCardImageUrl);
+                if (empImgBuffer) {
+                    try { doc.image(empImgBuffer, { fit: [300, 200], align: 'left' }); }
+                    catch (e) { doc.text('[ ไม่สามารถโหลดภาพลง PDF ได้ ]'); }
+                } else {
+                    doc.text('[ ไม่พบไฟล์รูปภาพจาก URL ]');
+                }
+                doc.moveDown(2);
+            }
             for (let g of b.guests) {
                 let expiryDateToCheck = g.idCardExpiry;
                 
@@ -1006,7 +1023,7 @@ router.post('/approvals/action', async (req, res) => {
                 booking.status = 'Approved';
                 booking.hrApprover = adminUser;
                 const approveNote = booking.isT5Approval
-                    ? 'ผู้อนุมัติระดับ T5 (พี่กอย) อนุมัติสมบูรณ์ทันที'
+                    ? 'ผู้อนุมัติระดับ T5 อนุมัติสมบูรณ์ทันที'
                     : booking.isExecutiveApproval
                         ? 'ผู้บริหารอนุมัติสมบูรณ์ทันที'
                         : 'แอดมิน/บุคคล อนุมัติขั้นสุดท้าย';
@@ -1151,7 +1168,8 @@ router.get('/reports/by-date', async (req, res) => {
                 isEmployeeEntering: b.isEmployeeEntering,
                 guests: guestList,
                 bookingType: b.bookingType || 'NORMAL',
-                affiliateIdCard: b.affiliateIdCard || ''
+                affiliateIdCard: b.affiliateIdCard || '',
+                affiliateIdCardImageUrl: b.affiliateIdCardImageUrl || ''
             });
         }
 
@@ -1253,7 +1271,10 @@ cron.schedule('0 17 * * 0', async () => {
         }
 
         const bookings = await WaterparkBooking.find({
-            'guests.idCardImageUrl': { $regex: 'cloudinary\\.com|^/uploads/images/' }
+            $or: [
+                { 'guests.idCardImageUrl': { $regex: 'cloudinary\\.com|^/uploads/images/' } },
+                { affiliateIdCardImageUrl: { $regex: 'cloudinary\\.com|^/uploads/images/' } }
+            ]
         });
 
         if (bookings.length === 0) {
@@ -1347,6 +1368,12 @@ cron.schedule('0 17 * * 0', async () => {
         let deletedCount = 0;
         for (let b of bookings) {
             let isModified = false;
+            if (b.affiliateIdCardImageUrl && externalGuestImages.has(b.affiliateIdCardImageUrl)) {
+                await deleteCloudinaryImage(b.affiliateIdCardImageUrl);
+                b.affiliateIdCardImageUrl = 'DELETED';
+                isModified = true;
+                deletedCount++;
+            }
             for (let g of b.guests) {
                 if (g.idCardImageUrl && externalGuestImages.has(g.idCardImageUrl)) {
                     await deleteCloudinaryImage(g.idCardImageUrl);

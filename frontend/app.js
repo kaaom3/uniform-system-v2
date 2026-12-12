@@ -292,7 +292,7 @@ function renderWaterparkDashboardWidget(requests) {
                 </div>
             `;
         } else if (req.status === 'Pending_Head' && req.isT5Approval) {
-            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-sky-700 font-bold bg-sky-50 px-2 py-1.5 rounded border border-sky-200 inline-block w-full">⏳ รอพี่กอยพิจารณา (T5)</span></div>`;
+            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-sky-700 font-bold bg-sky-50 px-2 py-1.5 rounded border border-sky-200 inline-block w-full">⏳ รอผู้อนุมัติระดับ T5</span></div>`;
         } else if (req.status === 'Pending_Head' && req.isExecutiveApproval) {
             actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-sky-700 font-bold bg-sky-50 px-2 py-1.5 rounded border border-sky-200 inline-block w-full">⏳ รอผู้บริหารพิจารณา</span></div>`;
         } else if (req.status === 'Pending_Head') {

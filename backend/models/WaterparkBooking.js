@@ -54,6 +54,7 @@ const waterparkBookingSchema = new mongoose.Schema({
         get: decrypt,
         set: encrypt
     },
+    affiliateIdCardImageUrl: { type: String, default: '' },
 
     status: { 
         type: String, 
