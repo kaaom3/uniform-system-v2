@@ -68,6 +68,7 @@ app.get('/api/settings', async (req, res) => {
         res.json({
             uniformMenuEnabled: settings.uniformMenuEnabled === true,
             wpBookingEnabled: settings.wpBookingEnabled !== false,
+            wpRelativesEnabled: settings.wpRelativesEnabled !== false,
             wpHistoryEnabled: settings.wpHistoryEnabled !== false,
             bookingHoursEnabled: settings.bookingHoursEnabled !== false,
             bookingOpenTime: settings.bookingOpenTime || '08:00',
@@ -94,6 +95,7 @@ app.post('/api/settings', async (req, res) => {
             adminUser,
             uniformMenuEnabled,
             wpBookingEnabled,
+            wpRelativesEnabled,
             wpHistoryEnabled,
             bookingHoursEnabled,
             bookingOpenTime,
@@ -112,6 +114,7 @@ app.post('/api/settings', async (req, res) => {
         const settings = await getOrCreateSystemSettings();
         settings.uniformMenuEnabled = uniformMenuEnabled === true;
         settings.wpBookingEnabled = wpBookingEnabled !== false;
+        settings.wpRelativesEnabled = wpRelativesEnabled !== false;
         settings.wpHistoryEnabled = wpHistoryEnabled !== false;
         settings.bookingHoursEnabled = bookingHoursEnabled !== false;
         settings.bookingOpenTime = safeOpen;
@@ -122,7 +125,7 @@ app.post('/api/settings', async (req, res) => {
         await logAdminAction(
             adminUser,
             'System Settings',
-            `อัปเดตเมนู/เวลา: ยูนิฟอร์ม=${settings.uniformMenuEnabled ? 'เปิด' : 'ปิด'}, จองสวนน้ำ=${settings.wpBookingEnabled ? 'เปิด' : 'ปิด'}, ประวัติ=${settings.wpHistoryEnabled ? 'เปิด' : 'ปิด'}, เวลา=${settings.bookingHoursEnabled ? `${safeOpen}-${safeClose}` : 'ไม่จำกัด'}`
+            `อัปเดตเมนู/เวลา: ยูนิฟอร์ม=${settings.uniformMenuEnabled ? 'เปิด' : 'ปิด'}, จองสวนน้ำ=${settings.wpBookingEnabled ? 'เปิด' : 'ปิด'}, รายชื่อญาติ=${settings.wpRelativesEnabled ? 'เปิด' : 'ปิด'}, ประวัติ=${settings.wpHistoryEnabled ? 'เปิด' : 'ปิด'}, เวลา=${settings.bookingHoursEnabled ? `${safeOpen}-${safeClose}` : 'ไม่จำกัด'}`
         );
 
         res.json({ success: true, settings });

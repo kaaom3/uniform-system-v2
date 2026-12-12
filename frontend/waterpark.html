@@ -340,7 +340,13 @@
             switchTab('tab-history');
         }
         function closeWpHistoryModal() {
-            switchTab('tab-booking');
+            const bookingBtn = document.getElementById('nav-tab-booking');
+            if (bookingBtn && !bookingBtn.classList.contains('hidden')) {
+                switchTab('tab-booking', bookingBtn);
+                return;
+            }
+            const firstBtn = document.querySelector('#tabs-nav .tab-btn:not(.hidden)');
+            if (firstBtn) firstBtn.click();
         }
     </script>
     <script src="waterpark.js"></script>

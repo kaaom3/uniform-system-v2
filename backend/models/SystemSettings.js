@@ -5,6 +5,7 @@ const systemSettingsSchema = new mongoose.Schema({
     // 1. การจัดการเมนู
     uniformMenuEnabled: { type: Boolean, default: false },
     wpBookingEnabled: { type: Boolean, default: true },
+    wpRelativesEnabled: { type: Boolean, default: true },
     wpHistoryEnabled: { type: Boolean, default: true },
     // 2. กำหนดเวลาเปิด-ปิดการใช้งานจองสิทธิ์ (ค่าเริ่มต้น 08:00 - 17:00 น.)
     bookingHoursEnabled: { type: Boolean, default: true },

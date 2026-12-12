@@ -123,7 +123,7 @@ async function applyPortalMenuSettings() {
         }
 
         if (wpCard) {
-            const anyWpMenuOpen = settings.wpBookingEnabled || settings.wpHistoryEnabled;
+            const anyWpMenuOpen = settings.wpBookingEnabled || settings.wpRelativesEnabled || settings.wpHistoryEnabled;
             if (!anyWpMenuOpen) {
                 wpCard.classList.add('hidden');
                 wpCard.classList.remove('block');
@@ -134,7 +134,7 @@ async function applyPortalMenuSettings() {
         }
 
         if (hoursNote) {
-            if (settings.bookingHoursEnabled) {
+            if (settings.wpBookingEnabled && settings.bookingHoursEnabled) {
                 const open = settings.bookingOpenTime || '08:00';
                 const close = settings.bookingCloseTime || '17:00';
                 const isOpenNow = settings.serverTime?.isWithinBookingHours !== false;

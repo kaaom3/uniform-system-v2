@@ -150,20 +150,35 @@ function isUnlimitedTier(tier) {
 function applyBookingMenuAndHoursRules() {
     const rules = WPState.bookingRules || {};
     const navBooking = document.getElementById('nav-tab-booking');
+    const navRelatives = document.getElementById('nav-tab-relatives');
     const navHistory = document.getElementById('nav-tab-history');
-    const tabBooking = document.getElementById('tab-booking');
-    const tabHistory = document.getElementById('tab-history');
+    const wpRelativePanel = document.getElementById('wp-relative-panel');
 
     const bookingEnabled = rules.wpBookingEnabled !== false;
+    const relativesMenuEnabled = rules.wpRelativesEnabled !== false;
     const historyEnabled = rules.wpHistoryEnabled !== false;
+    const isTier1 = WPState.tier === 'Tier1_Staff';
+    const canUseRelativesTab = relativesMenuEnabled && isTier1;
 
     if (navBooking) navBooking.classList.toggle('hidden', !bookingEnabled);
+    if (navRelatives) navRelatives.classList.toggle('hidden', !canUseRelativesTab);
+    if (wpRelativePanel) wpRelativePanel.classList.toggle('hidden', !canUseRelativesTab);
     if (navHistory) navHistory.classList.toggle('hidden', !historyEnabled);
 
-    if (!bookingEnabled && historyEnabled && tabBooking?.classList.contains('active')) {
-        if (typeof switchTab === 'function') switchTab('tab-history', navHistory);
-    } else if (!historyEnabled && bookingEnabled && tabHistory?.classList.contains('active')) {
-        if (typeof switchTab === 'function') switchTab('tab-booking', navBooking);
+    const enabledTabs = [];
+    if (bookingEnabled) enabledTabs.push({ tabId: 'tab-booking', btn: navBooking });
+    if (canUseRelativesTab) enabledTabs.push({ tabId: 'tab-relatives', btn: navRelatives });
+    if (historyEnabled) enabledTabs.push({ tabId: 'tab-history', btn: navHistory });
+
+    const activeTabId = document.querySelector('.tab-content.active')?.id || '';
+    const isCurrentTabEnabled = enabledTabs.some(t => t.tabId === activeTabId);
+    if (!isCurrentTabEnabled) {
+        if (enabledTabs.length > 0 && typeof switchTab === 'function') {
+            switchTab(enabledTabs[0].tabId, enabledTabs[0].btn);
+        } else if (typeof switchTab === 'function') {
+            switchTab('tab-booking', navBooking);
+            if (navBooking) navBooking.classList.remove('active');
+        }
     }
 
     const dateInput = document.getElementById('wp-visit-date');
@@ -196,19 +211,25 @@ function applyBookingMenuAndHoursRules() {
 
     if (!bookingEnabled) {
         closedBanner?.classList.remove('hidden');
-        if (closedTitle) closedTitle.textContent = '🚫 เมนูจองสิทธิ์เข้าสวนน้ำปิดให้บริการชั่วคราว';
-        if (closedDesc) closedDesc.textContent = 'กรุณาติดต่อฝ่ายบุคคล (HR) หากต้องการสอบถามข้อมูลเพิ่มเติม';
-        formFields?.classList.add('opacity-50', 'pointer-events-none');
+        if (!historyEnabled && relativesMenuEnabled && !isTier1) {
+            if (closedTitle) closedTitle.textContent = 'ℹ️ ขณะนี้เปิดใช้งานเฉพาะเมนูจัดการรายชื่อญาติ (สำหรับพนักงาน Tier 1)';
+            if (closedDesc) closedDesc.textContent = 'ระดับสิทธิ์ของคุณไม่ต้องลงทะเบียนรายชื่อญาติล่วงหน้า เมนูจองสิทธิ์เข้าสวนน้ำปิดให้บริการชั่วคราว';
+        } else {
+            if (closedTitle) closedTitle.textContent = '🚫 เมนูจองสิทธิ์เข้าสวนน้ำปิดให้บริการชั่วคราว';
+            if (closedDesc) closedDesc.textContent = 'กรุณาติดต่อฝ่ายบุคคล (HR) หากต้องการสอบถามข้อมูลเพิ่มเติม';
+        }
+        formFields?.classList.add('hidden', 'opacity-50', 'pointer-events-none');
         if (submitBtn) submitBtn.disabled = true;
     } else if (!withinHours) {
         closedBanner?.classList.remove('hidden');
         if (closedTitle) closedTitle.textContent = `⏰ ระบบเปิดให้จองสิทธิ์ตั้งแต่เวลา ${openTime}–${closeTime} น.`;
         if (closedDesc) closedDesc.textContent = `ขณะนี้เวลา ${rules.serverTimeStr || ''} น. อยู่นอกเวลาทำการ (สามารถดูประวัติการจองได้ตามปกติ)`;
+        formFields?.classList.remove('hidden');
         formFields?.classList.add('opacity-50', 'pointer-events-none');
         if (submitBtn) submitBtn.disabled = true;
     } else {
         closedBanner?.classList.add('hidden');
-        formFields?.classList.remove('opacity-50', 'pointer-events-none');
+        formFields?.classList.remove('hidden', 'opacity-50', 'pointer-events-none');
         if (submitBtn) submitBtn.disabled = false;
     }
 
@@ -267,6 +288,13 @@ function renderLatestStatus(bookings) {
     const container = document.getElementById('wp-latest-status-container');
     if (!container) return;
 
+    const rules = WPState.bookingRules || {};
+    if (rules.wpBookingEnabled === false && rules.wpHistoryEnabled === false) {
+        container.innerHTML = '';
+        container.classList.add('hidden');
+        return;
+    }
+
     const today = new Date();
     today.setHours(0,0,0,0);
     
@@ -324,9 +352,10 @@ function setupUIByTier() {
         }
     } else {
         if (note) note.className = 'text-xs font-bold mb-4 px-3.5 py-2.5 rounded-xl bg-blue-50/90 border border-blue-200 text-[#0054a8]';
+        const relativesOpen = !WPState.bookingRules || WPState.bookingRules.wpRelativesEnabled !== false;
         if (WPState.tier === 'Tier1_Staff') {
-            if (note) note.textContent = WPState.regUnlocked
-                ? 'ระบบเปิดให้แก้ไขญาติได้ กรุณาเพิ่มรายชื่อที่แท็บจัดการรายชื่อญาติ (สูงสุด 8 คน)'
+            if (note) note.textContent = relativesOpen
+                ? 'เลือกญาติเพื่อใช้โควต้าฟรี (เพิ่มรายชื่อได้ที่แท็บจัดการรายชื่อญาติ) หรือเพิ่มบุคคลภายนอก (สิทธิ์ 50%)'
                 : 'เลือกญาติเพื่อใช้โควต้าฟรี หรือเพิ่มบุคคลภายนอก (สิทธิ์ 50%)';
         } else if (WPState.tier === 'Tier2_Asst' || WPState.tier === 'Tier2_Manager') {
             if (note) note.textContent = 'สามารถกรอกข้อมูลเพื่อใช้โควต้าฟรี หรือกดปุ่มเพิ่ม (สิทธิ์ 50%) หากไม่ต้องการหักโควต้า';
@@ -335,8 +364,9 @@ function setupUIByTier() {
         }
     }
 
+    const relativesMenuEnabled = !WPState.bookingRules || WPState.bookingRules.wpRelativesEnabled !== false;
     if (WPState.tier === 'Tier1_Staff') {
-        if (WPState.regUnlocked) {
+        if (relativesMenuEnabled) {
             document.getElementById('wp-relative-panel')?.classList.remove('hidden');
             document.getElementById('nav-tab-relatives')?.classList.remove('hidden');
         } else {
@@ -413,7 +443,7 @@ function renderRelativesList() {
         const totalCount = WPState.relatives.length + WPState.relativesCart.length;
         if(countLabel) countLabel.textContent = `${totalCount}/8`;
 
-        if (totalCount >= 8) {
+        if (totalCount >= 8 && !WPState.regUnlocked) {
             if(form) form.classList.add('hidden');
             if(lockedMsg) lockedMsg.classList.remove('hidden');
         } else {
@@ -521,7 +551,7 @@ function renderRelativesCart() {
         
         const form = document.getElementById('wp-add-rel-form');
         const lockedMsg = document.getElementById('wp-locked-msg');
-        if (totalCount >= 8) {
+        if (totalCount >= 8 && !WPState.regUnlocked) {
             if(form) form.classList.add('hidden');
             if(lockedMsg) lockedMsg.classList.remove('hidden');
         } else {
@@ -1131,6 +1161,13 @@ async function addWatermarkToImage(file) {
 function renderWaterparkTrackerWidget() {
     const trackingWidget = document.getElementById('wp-tracking-widget');
     if (!trackingWidget) return;
+
+    const rules = WPState.bookingRules || {};
+    if (rules.wpBookingEnabled === false && rules.wpHistoryEnabled === false) {
+        trackingWidget.innerHTML = '';
+        trackingWidget.classList.add('hidden');
+        return;
+    }
 
     if (!WPState.allBookings || WPState.allBookings.length === 0) {
         trackingWidget.innerHTML = '';

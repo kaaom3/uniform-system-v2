@@ -3492,6 +3492,7 @@ async function loadSystemSettings() {
         const s = await apiCall('/api/settings');
         if (document.getElementById('setting-uniform-enabled')) document.getElementById('setting-uniform-enabled').checked = s.uniformMenuEnabled === true;
         if (document.getElementById('setting-wp-booking-enabled')) document.getElementById('setting-wp-booking-enabled').checked = s.wpBookingEnabled !== false;
+        if (document.getElementById('setting-wp-relatives-enabled')) document.getElementById('setting-wp-relatives-enabled').checked = s.wpRelativesEnabled !== false;
         if (document.getElementById('setting-wp-history-enabled')) document.getElementById('setting-wp-history-enabled').checked = s.wpHistoryEnabled !== false;
         if (document.getElementById('setting-booking-hours-enabled')) document.getElementById('setting-booking-hours-enabled').checked = s.bookingHoursEnabled !== false;
         if (document.getElementById('setting-booking-open-time')) document.getElementById('setting-booking-open-time').value = s.bookingOpenTime || '08:00';
@@ -3517,6 +3518,7 @@ setTimeout(() => {
                     adminUser: AppState.currentUser.username,
                     uniformMenuEnabled: document.getElementById('setting-uniform-enabled')?.checked === true,
                     wpBookingEnabled: document.getElementById('setting-wp-booking-enabled')?.checked !== false,
+                    wpRelativesEnabled: document.getElementById('setting-wp-relatives-enabled')?.checked !== false,
                     wpHistoryEnabled: document.getElementById('setting-wp-history-enabled')?.checked !== false,
                     bookingHoursEnabled: document.getElementById('setting-booking-hours-enabled')?.checked !== false,
                     bookingOpenTime: document.getElementById('setting-booking-open-time')?.value || '08:00',

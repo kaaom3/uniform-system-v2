@@ -412,6 +412,7 @@ router.get('/dashboard/:username', async (req, res) => {
             allBookings,
             bookingRules: {
                 wpBookingEnabled: settings.wpBookingEnabled !== false,
+                wpRelativesEnabled: settings.wpRelativesEnabled !== false,
                 wpHistoryEnabled: settings.wpHistoryEnabled !== false,
                 bookingHoursEnabled: settings.bookingHoursEnabled !== false,
                 bookingOpenTime: settings.bookingOpenTime || '08:00',
@@ -429,6 +430,11 @@ router.get('/dashboard/:username', async (req, res) => {
 
 router.post('/relatives', async (req, res) => {
     try {
+        const settings = await getOrCreateSystemSettings();
+        if (settings.wpRelativesEnabled === false) {
+            return res.status(403).json({ error: 'เมนูจัดการรายชื่อญาติปิดให้บริการชั่วคราว' });
+        }
+
         const { username, fullName, idCardNumber, idCardExpiry, idCardImageUrl } = req.body;
         const user = await User.findOne({ username });
         if (!user) return res.status(404).json({ error: 'ไม่พบผู้ใช้งาน' });
@@ -444,6 +450,11 @@ router.post('/relatives', async (req, res) => {
 
 router.delete('/relatives/:id', async (req, res) => {
     try {
+        const settings = await getOrCreateSystemSettings();
+        if (settings.wpRelativesEnabled === false) {
+            return res.status(403).json({ error: 'เมนูจัดการรายชื่อญาติปิดให้บริการชั่วคราว' });
+        }
+
         const relative = await WaterparkRelative.findById(req.params.id);
         if (!relative) return res.status(404).json({ error: 'ไม่พบข้อมูลญาติ' });
         
