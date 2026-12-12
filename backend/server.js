@@ -28,7 +28,13 @@ const WaterparkBooking = require('./models/WaterparkBooking');
 
 const waterparkRoutes = require('./routes/waterpark');
 const liffRoutes = require('./routes/liff');
-const { sendPushMessage } = require('./lineNotify'); 
+const { sendPushMessage } = require('./lineNotify');
+const {
+    getBangkokParts,
+    addDaysToDateStr,
+    isWithinTimeRange,
+    getOrCreateSystemSettings
+} = require('./utils/timeHelper');
 
 const app = express();
 
@@ -45,6 +51,85 @@ app.use('/api/liff', liffRoutes);
 
 // เส้นทางสำหรับปลุกเซิร์ฟเวอร์ (Keep Awake)
 app.get('/api/ping', (req, res) => res.json({ status: 'ok', message: 'Server is awake' }));
+
+// ==========================================
+// ⚙️ SYSTEM SETTINGS & MENU MANAGEMENT
+// ==========================================
+app.get('/api/settings', async (req, res) => {
+    try {
+        const settings = await getOrCreateSystemSettings();
+        const now = getBangkokParts();
+        const withinHours = !settings.bookingHoursEnabled ||
+            isWithinTimeRange(now.totalMinutes, settings.bookingOpenTime, settings.bookingCloseTime);
+        const minDaysAhead = now.totalMinutes < 12 * 60 ? 1 : 2;
+        const minVisitDate = addDaysToDateStr(now.dateStr, minDaysAhead);
+        const maxVisitDate = addDaysToDateStr(now.dateStr, 30);
+
+        res.json({
+            uniformMenuEnabled: settings.uniformMenuEnabled === true,
+            wpBookingEnabled: settings.wpBookingEnabled !== false,
+            wpHistoryEnabled: settings.wpHistoryEnabled !== false,
+            bookingHoursEnabled: settings.bookingHoursEnabled !== false,
+            bookingOpenTime: settings.bookingOpenTime || '08:00',
+            bookingCloseTime: settings.bookingCloseTime || '17:00',
+            serverTime: {
+                dateStr: now.dateStr,
+                monthKey: now.monthKey,
+                timeStr: now.timeStr,
+                totalMinutes: now.totalMinutes,
+                isBeforeNoon: now.totalMinutes < 12 * 60,
+                isWithinBookingHours: withinHours,
+                minVisitDate,
+                maxVisitDate
+            }
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/settings', async (req, res) => {
+    try {
+        const {
+            adminUser,
+            uniformMenuEnabled,
+            wpBookingEnabled,
+            wpHistoryEnabled,
+            bookingHoursEnabled,
+            bookingOpenTime,
+            bookingCloseTime
+        } = req.body;
+
+        const actor = await User.findOne({ username: adminUser }).lean();
+        if (!actor || actor.role !== 'admin') {
+            return res.status(403).json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถแก้ไขตั้งค่าระบบได้' });
+        }
+
+        const timePattern = /^([01]\d|2[0-3]):([0-5]\d)$/;
+        const safeOpen = timePattern.test(bookingOpenTime || '') ? bookingOpenTime : '08:00';
+        const safeClose = timePattern.test(bookingCloseTime || '') ? bookingCloseTime : '17:00';
+
+        const settings = await getOrCreateSystemSettings();
+        settings.uniformMenuEnabled = uniformMenuEnabled === true;
+        settings.wpBookingEnabled = wpBookingEnabled !== false;
+        settings.wpHistoryEnabled = wpHistoryEnabled !== false;
+        settings.bookingHoursEnabled = bookingHoursEnabled !== false;
+        settings.bookingOpenTime = safeOpen;
+        settings.bookingCloseTime = safeClose;
+        settings.updatedBy = adminUser;
+        await settings.save();
+
+        await logAdminAction(
+            adminUser,
+            'System Settings',
+            `อัปเดตเมนู/เวลา: ยูนิฟอร์ม=${settings.uniformMenuEnabled ? 'เปิด' : 'ปิด'}, จองสวนน้ำ=${settings.wpBookingEnabled ? 'เปิด' : 'ปิด'}, ประวัติ=${settings.wpHistoryEnabled ? 'เปิด' : 'ปิด'}, เวลา=${settings.bookingHoursEnabled ? `${safeOpen}-${safeClose}` : 'ไม่จำกัด'}`
+        );
+
+        res.json({ success: true, settings });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
 
 // ==========================================
 // ☁️ / 💾 STORAGE CONFIG (Local Server หรือ Cloudinary)
@@ -192,7 +277,8 @@ app.post('/api/auth/login', async (req, res) => {
             department: user.department, 
             role: user.role, 
             isHeadApprover: user.isHeadApprover, // ส่งสถานะหัวหน้าเพื่อใช้ใน Frontend
-            isExecutiveApprover: user.isExecutiveApprover === true, // ส่งสถานะผู้อนุมัติพิเศษ Mgr/Dir
+            isExecutiveApprover: user.isExecutiveApprover === true, // ส่งสถานะผู้อนุมัติระดับผู้บริหาร
+            isT5Approver: user.isT5Approver === true, // ส่งสถานะผู้อนุมัติระดับ T5 (พี่กอย)
             mustChangePassword: user.mustChangePassword 
         });
     } catch (err) { res.status(500).json({ error: 'Server Error' }); }

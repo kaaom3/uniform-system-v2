@@ -48,6 +48,12 @@ const waterparkBookingSchema = new mongoose.Schema({
     bookingType: { type: String, enum: ['NORMAL', 'AFFILIATE'], default: 'NORMAL' },
     affiliateName: { type: String, default: '' },
     affiliateCompany: { type: String, default: '' },
+    affiliateIdCard: {
+        type: String,
+        default: '',
+        get: decrypt,
+        set: encrypt
+    },
 
     status: { 
         type: String, 
@@ -57,11 +63,22 @@ const waterparkBookingSchema = new mongoose.Schema({
     headApprover: { type: String, default: '' }, 
     hrApprover: { type: String, default: '' },   
     isExecutiveApproval: { type: Boolean, default: false },
+    isT5Approval: { type: Boolean, default: false },
     rejectReason: { type: String, default: '' },
     
     // 💡 ฟิลด์เก็บประวัติแบบ Array
     approvalHistory: [approvalHistorySchema]
 
-}, { timestamps: true });
+}, {
+    timestamps: true,
+    toJSON: {
+        getters: true,
+        transform: function(doc, ret) {
+            if (ret.affiliateIdCard) ret.affiliateIdCard = maskIdCard(ret.affiliateIdCard);
+            return ret;
+        }
+    },
+    toObject: { getters: true }
+});
 
 module.exports = mongoose.model('WaterparkBooking', waterparkBookingSchema);

@@ -93,13 +93,64 @@ function onLoginSuccess(user) {
         adminCard.classList.remove('block');
     }
 
-    // 💡 แต่ถ้าเป็น Admin หรือ หัวหน้า ให้ดึงข้อมูลรออนุมัติมาโชว์ที่ Widget หน้าแรก
-    if (user.role === 'admin' || user.isHeadApprover || user.isExecutiveApprover) {
+    // โหลดการตั้งค่าเมนูและเวลาเปิด-ปิดจากระบบ
+    applyPortalMenuSettings();
+
+    // 💡 แต่ถ้าเป็น Admin หรือ หัวหน้า/ผู้บริหาร/T5 ให้ดึงข้อมูลรออนุมัติมาโชว์ที่ Widget หน้าแรก
+    if (user.role === 'admin' || user.isHeadApprover || user.isExecutiveApprover || user.isT5Approver) {
         loadWaterparkApprovals();
     }
-    
+
     // 💡 โหลดสถานะคำขอของผู้ใช้ (Tracker)
     loadUserRequestTracking();
+}
+
+async function applyPortalMenuSettings() {
+    try {
+        const settings = await apiCall('/api/settings');
+        const uniformCard = document.getElementById('uniform-portal-card');
+        const wpCard = document.getElementById('waterpark-portal-card');
+        const hoursNote = document.getElementById('wp-portal-hours-note');
+
+        if (uniformCard) {
+            if (settings.uniformMenuEnabled) {
+                uniformCard.classList.remove('hidden');
+                uniformCard.classList.add('block');
+            } else {
+                uniformCard.classList.add('hidden');
+                uniformCard.classList.remove('block');
+            }
+        }
+
+        if (wpCard) {
+            const anyWpMenuOpen = settings.wpBookingEnabled || settings.wpHistoryEnabled;
+            if (!anyWpMenuOpen) {
+                wpCard.classList.add('hidden');
+                wpCard.classList.remove('block');
+            } else {
+                wpCard.classList.remove('hidden');
+                wpCard.classList.add('block');
+            }
+        }
+
+        if (hoursNote) {
+            if (settings.bookingHoursEnabled) {
+                const open = settings.bookingOpenTime || '08:00';
+                const close = settings.bookingCloseTime || '17:00';
+                const isOpenNow = settings.serverTime?.isWithinBookingHours !== false;
+                hoursNote.textContent = isOpenNow
+                    ? `⏰ เปิดจองเวลา ${open}–${close} น.`
+                    : `⏰ นอกเวลาจอง (${open}–${close} น.)`;
+                hoursNote.className = isOpenNow
+                    ? 'mt-3 text-xs font-bold text-cyan-700 bg-cyan-50 border border-cyan-200 px-3 py-1.5 rounded-xl inline-block'
+                    : 'mt-3 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-xl inline-block';
+            } else {
+                hoursNote.classList.add('hidden');
+            }
+        }
+    } catch (e) {
+        console.warn('Settings load failed:', e.message);
+    }
 }
 
 function handleLogout() {
@@ -209,7 +260,7 @@ function renderWaterparkDashboardWidget(requests) {
                     ${g.fullName}
                 </span>
                 <span class="text-[10px] font-black px-2.5 py-1 rounded-md shadow-sm ${g.ticketType === 'FREE' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'}">
-                    ${g.ticketType === 'FREE' ? 'ฟรี' : 'ลด 50%'}
+                    ${g.ticketType === 'FREE' ? 'ฟรี' : 'สิทธิ์ 50%'}
                 </span>
             </div>
         `).join('');
@@ -219,13 +270,16 @@ function renderWaterparkDashboardWidget(requests) {
         let actionButtons = '';
         let canApprove = false;
         
-        if (req.isExecutiveApproval) {
+        if (req.isT5Approval) {
+            if (req.status === 'Pending_Head' && AppState.currentUser.isT5Approver && req.username !== AppState.currentUser.username) {
+                canApprove = true;
+            }
+        } else if (req.isExecutiveApproval) {
             if (req.status === 'Pending_Head' && AppState.currentUser.isExecutiveApprover && req.username !== AppState.currentUser.username) {
                 canApprove = true;
             }
         } else if (AppState.currentUser.role === 'admin') {
             if (req.status === 'Pending_HR') canApprove = true;
-            if (req.status === 'Pending_Head' && req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username)) canApprove = true;
         } else {
             if (req.status === 'Pending_Head' && req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username)) canApprove = true;
         }
@@ -237,6 +291,8 @@ function renderWaterparkDashboardWidget(requests) {
                     <button class="wp-approve-btn flex-1 bg-gradient-to-r from-vana-pink to-vana-orange hover:from-cyan-400 hover:to-blue-400 text-white text-xs font-black py-2 px-3 rounded-lg shadow-[0_0_10px_rgba(6,182,212,0.4)] transition-all transform hover:-translate-y-0.5" data-id="${req._id}">อนุมัติ</button>
                 </div>
             `;
+        } else if (req.status === 'Pending_Head' && req.isT5Approval) {
+            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-sky-700 font-bold bg-sky-50 px-2 py-1.5 rounded border border-sky-200 inline-block w-full">⏳ รอพี่กอยพิจารณา (T5)</span></div>`;
         } else if (req.status === 'Pending_Head' && req.isExecutiveApproval) {
             actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-sky-700 font-bold bg-sky-50 px-2 py-1.5 rounded border border-sky-200 inline-block w-full">⏳ รอผู้บริหารพิจารณา</span></div>`;
         } else if (req.status === 'Pending_Head') {

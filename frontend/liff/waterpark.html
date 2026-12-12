@@ -107,10 +107,10 @@
                         <div class="flex bg-white/10 px-3 py-1.5 rounded-xl font-bold text-[11px] border border-[#27aae1]/20 text-[#0054a8] items-center gap-1.5 shadow-sm" title="โควต้าฟรีคงเหลือ">
                             <svg class="w-4 h-4 text-[#0054a8]" fill="currentColor" viewBox="0 0 20 20"><path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3zM6 8a2 2 0 11-4 0 2 2 0 014 0zM16 18v-3a5.972 5.972 0 00-.75-2.906A3.005 3.005 0 0119 15v3h-3zM4.75 12.094A5.973 5.973 0 004 15v3H1v-3a3 3 0 013.75-2.906z"></path></svg>
                             <span>ฟรี:</span>
-                            <div class="flex items-baseline gap-0.5 ml-1">
-                                <span id="wp-free-remain" class="text-[14px] font-black text-[#0054a8]">0</span>
-                                <span id="wp-free-total" class="text-[10px] text-[#0054a8]">/ 0</span>
-                            </div>
+                            <div class="flex items-baseline gap-1 ml-1">
+                            <span id="wp-free-remain" class="text-[14px] font-black text-[#0054a8]">0</span>
+                            <span id="wp-free-total" class="text-[11px] font-bold text-[#0054a8]">สิทธิ์</span>
+                        </div>
                         </div>
                     </div>
                 </div>
@@ -121,7 +121,7 @@
         <div id="wp-tracking-widget" class="hidden mb-6"></div>
 
         <div class="flex overflow-x-auto hide-scrollbars border-b border-[#27aae1]/30 mb-6" id="tabs-nav">
-            <button onclick="switchTab('tab-booking')" class="tab-btn active px-4 py-3 whitespace-nowrap flex items-center gap-2">
+            <button id="nav-tab-booking" onclick="switchTab('tab-booking', this)" class="tab-btn active px-4 py-3 whitespace-nowrap flex items-center gap-2">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
                 จองสิทธิ์เข้าสวนน้ำ
             </button>
@@ -129,7 +129,7 @@
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
                 จัดการรายชื่อญาติ
             </button>
-            <button onclick="switchTab('tab-history')" class="tab-btn px-4 py-3 whitespace-nowrap flex items-center gap-2">
+            <button id="nav-tab-history" onclick="switchTab('tab-history', this)" class="tab-btn px-4 py-3 whitespace-nowrap flex items-center gap-2">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                 ประวัติการจอง
             </button>
@@ -139,11 +139,22 @@
         <div id="tab-booking" class="tab-content active space-y-6">
             <div class="bg-white/80 backdrop-blur-xl shadow-lg p-6 sm:p-8 rounded-2xl shadow-sm border border-[#27aae1]/30">
                 <h3 class="text-lg font-bold text-[#0054a8] mb-6 border-b border-[#27aae1]/20 pb-4">ฟอร์มสร้างรายการจองสิทธิ์</h3>
-                
-                <div class="space-y-6">
+
+                <div id="wp-booking-closed-banner" class="hidden mb-6 p-5 bg-rose-50 border border-rose-200 rounded-2xl text-center">
+                    <p class="text-sm font-black text-rose-700" id="wp-booking-closed-title">⏰ ระบบปิดรับการจองชั่วคราว</p>
+                    <p class="text-xs font-medium text-rose-600 mt-1" id="wp-booking-closed-desc"></p>
+                </div>
+
+                <div id="wp-booking-form-fields" class="space-y-6">
                     <div>
                         <label class="block text-xs font-bold text-slate-700 uppercase tracking-widest mb-2 ml-1">วันที่เข้าใช้บริการ</label>
                         <input type="date" id="wp-visit-date" class="w-full py-3 px-4 bg-white/60 border border-[#27aae1]/30 rounded-xl focus:ring-2 focus:ring-primary-500 font-bold text-slate-800 outline-none transition-all">
+                        <p id="wp-date-rules-hint" class="text-[11px] font-bold text-slate-500 mt-1.5 ml-1"></p>
+                    </div>
+
+                    <div id="wp-nextday-noon-warning" class="hidden p-4 bg-amber-50 border border-amber-300 rounded-xl text-xs font-bold text-amber-800 flex items-start gap-2">
+                        <span class="text-base leading-none">⏰</span>
+                        <span>แจ้งเตือน: การจองใช้สิทธิ์สำหรับวันพรุ่งนี้ ต้องให้หัวหน้างานอนุมัติก่อนเวลา 12.00 น.</span>
                     </div>
 
                     <div id="urgent-reason-container" class="hidden p-5 bg-rose-50 border border-rose-200 rounded-xl">
@@ -174,9 +185,10 @@
                     </div>
 
                     <div class="border-t border-[#27aae1]/30 border-dashed pt-6 mb-6">
-                        <h4 class="text-sm font-bold text-[#0054a8] mb-4 flex items-center gap-2">
+                        <h4 class="text-sm font-bold text-[#0054a8] mb-3 flex items-center gap-2">
                             เพิ่มผู้ติดตาม (ญาติ / บุคคลอื่น)
                         </h4>
+                        <div id="wp-quota-note" class="text-xs font-bold mb-4 px-3.5 py-2.5 rounded-xl bg-blue-50/90 border border-blue-200 text-[#0054a8]"></div>
                         
                         <div id="wp-guest-dropdown-section" class="mb-5 hidden bg-white/60 p-4 rounded-xl border border-[#27aae1]/30">
                             <label class="block text-[10px] font-bold text-slate-700 uppercase tracking-widest mb-2">เลือกจากรายชื่อญาติ <span class="text-emerald-600 normal-case ml-1 tracking-normal">(ใช้โควต้าฟรี)</span></label>
@@ -199,6 +211,13 @@
                                 <div class="space-y-4">
                                     <div>
                                         <label class="block text-[10px] font-bold text-slate-600 mb-1 ml-1 uppercase tracking-widest">📸 ถ่ายรูปจากกล้อง / แนบรูปภาพ <span class="text-rose-500 normal-case ml-1 tracking-normal font-medium">(ขนาดไม่เกิน 2MB)</span></label>
+                                        <div class="mb-3 p-3 bg-white/90 border border-[#27aae1]/30 rounded-xl flex items-center gap-3 shadow-sm">
+                                            <img src="../sample-idcard.svg" alt="ตัวอย่างบัตรประชาชนที่ถูกต้อง" onclick="openImageModal(this.src)" class="w-24 h-16 object-cover rounded-lg border border-slate-200 cursor-pointer hover:scale-105 transition-transform shrink-0 bg-slate-100" title="คลิกเพื่อขยายดูรูปตัวอย่าง">
+                                            <div class="text-[11px] leading-snug">
+                                                <p class="font-bold text-[#0054a8]">📌 ตัวอย่างรูปบัตรประชาชนที่ถูกต้อง</p>
+                                                <p class="text-slate-600 mt-0.5">ถ่ายให้เห็นภาพ 4 มุมชัดเจน ไม่เบลอ (คลิกที่รูปเพื่อขยาย)</p>
+                                            </div>
+                                        </div>
                                         <input type="file" id="wp-guest-idcard" accept="image/*" capture="environment" class="block w-full text-xs text-slate-700 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:font-bold file:bg-cyan-500/10 file:text-[#0054a8] hover:file:bg-cyan-500/20 cursor-pointer bg-white/80 backdrop-blur-xl shadow-lg border border-[#27aae1]/30 rounded-xl transition-colors">
                                         
                                     </div>
@@ -218,7 +237,7 @@
                                             <span id="wp-btn-add-guest-text">เพิ่มเข้ารายการ</span>
                                         </button>
                                         <button type="button" id="wp-btn-add-guest-discount" class="w-full bg-orange-100 text-orange-700 hover:bg-orange-200 font-bold py-3 px-4 rounded-xl shadow-sm transition-all text-xs justify-center items-center gap-1.5 hidden">
-                                            เพิ่ม (ลด 50%)
+                                            เพิ่ม (สิทธิ์ 50%)
                                         </button>
                                     </div>
                                 </div>
@@ -253,6 +272,13 @@
                     <div class="space-y-4">
                         <div>
                             <label class="block text-[10px] font-bold text-slate-600 mb-1 ml-1 uppercase tracking-widest">📸 ถ่ายรูปจากกล้อง / แนบรูปภาพ</label>
+                            <div class="mb-3 p-3 bg-white/90 border border-[#27aae1]/30 rounded-xl flex items-center gap-3 shadow-sm">
+                                <img src="../sample-idcard.svg" alt="ตัวอย่างบัตรประชาชนที่ถูกต้อง" onclick="openImageModal(this.src)" class="w-24 h-16 object-cover rounded-lg border border-slate-200 cursor-pointer hover:scale-105 transition-transform shrink-0 bg-slate-100" title="คลิกเพื่อขยายดูรูปตัวอย่าง">
+                                <div class="text-[11px] leading-snug">
+                                    <p class="font-bold text-[#0054a8]">📌 ตัวอย่างรูปบัตรประชาชนที่ถูกต้อง</p>
+                                    <p class="text-slate-600 mt-0.5">ถ่ายให้เห็นภาพ 4 มุมชัดเจน ไม่เบลอ (คลิกที่รูปเพื่อขยาย)</p>
+                                </div>
+                            </div>
                             <input type="file" id="wp-rel-idcard" accept="image/*" capture="environment" class="block w-full text-xs text-slate-700 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:font-bold file:bg-cyan-500/20 file:text-[#0054a8] hover:file:bg-primary-200 cursor-pointer bg-white/80 backdrop-blur-xl shadow-lg border border-[#27aae1]/30 rounded-xl transition-all">
                             
                         </div>
@@ -307,11 +333,12 @@
     </div>
     
     <script>
-        function switchTab(tabId) {
+        function switchTab(tabId, btnEl) {
             document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
-            document.getElementById(tabId).classList.add('active');
-            event.currentTarget.classList.add('active');
+            document.getElementById(tabId)?.classList.add('active');
+            const targetBtn = btnEl || (typeof event !== 'undefined' && event?.currentTarget) || document.querySelector(`[onclick*="${tabId}"]`);
+            targetBtn?.classList?.add('active');
             
             if(tabId === 'tab-history') {
                 if(typeof loadWaterparkHistory === 'function') loadWaterparkHistory();

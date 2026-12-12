@@ -121,6 +121,11 @@
                             จัดการผู้ใช้งาน
                         </button>
 
+                        <button id="tab-settings" class="admin-tab w-full flex items-center gap-3 px-4 py-3 rounded-xl border-l-4 border-transparent text-slate-500 hover:text-slate-700 hover:bg-slate-100 font-semibold text-sm transition-all">
+                            <span class="text-lg leading-none opacity-80">⚙️</span>
+                            ตั้งค่าเมนูและเวลา
+                        </button>
+
                         <div class="my-4 border-t border-slate-200 mx-4"></div>
                         <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 px-2">ข้อมูลสถิติ และ ประวัติ</p>
 
@@ -284,33 +289,40 @@
 
                 <div id="content-users" class="admin-tab-content hidden">
                     <!-- Quota / Pricing Legend -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
                         <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3 interactive-card animate-entrance stagger-1">
                             <div class="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-600 font-black text-xs border border-slate-200">T1</div>
                             <div>
                                 <p class="text-[10px] font-black text-slate-400 uppercase tracking-wider leading-none mb-1">Staff / Sup</p>
-                                <p class="text-sm font-black text-slate-700">ฟรี 4 ท่าน <span class="text-[10px] font-bold text-slate-400">• ผ่านหัวหน้า</span></p>
+                                <p class="text-sm font-black text-slate-700">ฟรี 4 สิทธิ์ <span class="text-[10px] font-bold text-slate-400">• ผ่านหัวหน้า</span></p>
                             </div>
                         </div>
                         <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3 interactive-card animate-entrance stagger-2">
-                            <div class="w-10 h-10 rounded-lg bg-cyan-100 flex items-center justify-center text-cyan-700 font-black text-xs border border-cyan-200">T2A</div>
+                            <div class="w-10 h-10 rounded-lg bg-cyan-100 flex items-center justify-center text-cyan-700 font-black text-xs border border-cyan-200">T2</div>
                             <div>
                                 <p class="text-[10px] font-black text-cyan-500 uppercase tracking-wider leading-none mb-1">Asst Manager</p>
-                                <p class="text-sm font-black text-slate-700">ฟรี 5 ท่าน <span class="text-[10px] font-bold text-slate-400">• ผ่านหัวหน้า</span></p>
+                                <p class="text-sm font-black text-slate-700">ฟรี 5 สิทธิ์ <span class="text-[10px] font-bold text-slate-400">• ผ่านหัวหน้า</span></p>
                             </div>
                         </div>
                         <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3 interactive-card animate-entrance stagger-2">
-                            <div class="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center text-blue-600 font-black text-xs border border-blue-200">T2M</div>
+                            <div class="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center text-blue-600 font-black text-xs border border-blue-200">T3</div>
                             <div>
                                 <p class="text-[10px] font-black text-blue-400 uppercase tracking-wider leading-none mb-1">Manager</p>
-                                <p class="text-sm font-black text-slate-700">ฟรี 5 ท่าน <span class="text-[10px] font-bold text-indigo-600">• ผู้บริหารอนุมัติ</span></p>
+                                <p class="text-sm font-black text-slate-700">ฟรี 5 สิทธิ์ <span class="text-[10px] font-bold text-indigo-600">• ผู้บริหารอนุมัติ</span></p>
                             </div>
                         </div>
                         <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3 interactive-card animate-entrance stagger-3">
-                            <div class="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center text-purple-600 font-black text-xs border border-purple-200">T3</div>
+                            <div class="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center text-purple-600 font-black text-xs border border-purple-200">T4</div>
                             <div>
                                 <p class="text-[10px] font-black text-purple-400 uppercase tracking-wider leading-none mb-1">Director</p>
                                 <p class="text-sm font-black text-slate-700">ไม่จำกัด <span class="text-[10px] font-bold text-indigo-600">• ผู้บริหารอนุมัติ</span></p>
+                            </div>
+                        </div>
+                        <div class="bg-white p-4 rounded-xl border border-amber-200 shadow-sm flex items-center gap-3 interactive-card animate-entrance stagger-3">
+                            <div class="w-10 h-10 rounded-lg bg-amber-100 flex items-center justify-center text-amber-700 font-black text-xs border border-amber-200">T5</div>
+                            <div>
+                                <p class="text-[10px] font-black text-amber-600 uppercase tracking-wider leading-none mb-1">พิเศษ (พี่กอย)</p>
+                                <p class="text-sm font-black text-slate-700">ไม่จำกัด <span class="text-[10px] font-bold text-amber-600">• พี่กอยอนุมัติ</span></p>
                             </div>
                         </div>
                     </div>
@@ -388,7 +400,99 @@
         </div>
     </div>
 
-    <!-- Modals -->
+    <div id="content-settings" class="admin-tab-content hidden">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
+                        <div>
+                            <h3 class="text-2xl font-bold text-slate-800">ตั้งค่าเมนูและเวลาเปิด-ปิดระบบ</h3>
+                            <p class="text-sm font-medium text-slate-500 mt-1">ควบคุมการเปิด-ปิดเมนูหน้าบ้าน และกำหนดช่วงเวลาเปิดรับจองสิทธิ์เข้าสวนน้ำ</p>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <!-- Menu Controls -->
+                        <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+                            <h4 class="text-base font-bold text-slate-800 border-b border-slate-100 pb-3 flex items-center gap-2">
+                                <span>📋</span> การจัดการเมนูพนักงาน
+                            </h4>
+
+                            <label class="flex items-center justify-between cursor-pointer p-3 rounded-xl border border-slate-100 hover:bg-slate-50 transition-colors">
+                                <div>
+                                    <div class="text-sm font-bold text-slate-800">👕 เมนู เบิก-คืนยูนิฟอร์ม</div>
+                                    <div class="text-xs text-slate-500">เปิดหรือปิดเมนูเบิก-คืนยูนิฟอร์มในหน้า Portal</div>
+                                </div>
+                                <div class="relative">
+                                    <input type="checkbox" id="setting-uniform-enabled" class="sr-only peer">
+                                    <div class="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                                </div>
+                            </label>
+
+                            <label class="flex items-center justify-between cursor-pointer p-3 rounded-xl border border-slate-100 hover:bg-slate-50 transition-colors">
+                                <div>
+                                    <div class="text-sm font-bold text-slate-800">🌊 เมนู จองสิทธิ์เข้าสวนน้ำ</div>
+                                    <div class="text-xs text-slate-500">เปิดหรือปิดแท็บสร้างรายการจองสิทธิ์เข้าสวนน้ำ</div>
+                                </div>
+                                <div class="relative">
+                                    <input type="checkbox" id="setting-wp-booking-enabled" class="sr-only peer">
+                                    <div class="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-cyan-600"></div>
+                                </div>
+                            </label>
+
+                            <label class="flex items-center justify-between cursor-pointer p-3 rounded-xl border border-slate-100 hover:bg-slate-50 transition-colors">
+                                <div>
+                                    <div class="text-sm font-bold text-slate-800">🕒 เมนู ประวัติการจอง (สวนน้ำ)</div>
+                                    <div class="text-xs text-slate-500">เปิดหรือปิดแท็บดูประวัติการจองของพนักงาน</div>
+                                </div>
+                                <div class="relative">
+                                    <input type="checkbox" id="setting-wp-history-enabled" class="sr-only peer">
+                                    <div class="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                                </div>
+                            </label>
+                        </div>
+
+                        <!-- Booking Hours Controls -->
+                        <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5 flex flex-col justify-between">
+                            <div class="space-y-5">
+                                <h4 class="text-base font-bold text-slate-800 border-b border-slate-100 pb-3 flex items-center gap-2">
+                                    <span>⏰</span> กำหนดเวลาเปิด-ปิดการใช้งานจองสิทธิ์
+                                </h4>
+
+                                <label class="flex items-center justify-between cursor-pointer p-3 rounded-xl border border-slate-100 hover:bg-slate-50 transition-colors">
+                                    <div>
+                                        <div class="text-sm font-bold text-slate-800">เปิดใช้งานจำกัดช่วงเวลา</div>
+                                        <div class="text-xs text-slate-500">อนุญาตให้พนักงานจองได้เฉพาะช่วงเวลาที่กำหนด (เวลาไทย)</div>
+                                    </div>
+                                    <div class="relative">
+                                        <input type="checkbox" id="setting-booking-hours-enabled" class="sr-only peer">
+                                        <div class="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                                    </div>
+                                </label>
+
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-xs font-bold text-slate-500 uppercase mb-1">เวลาเปิดระบบ</label>
+                                        <input type="time" id="setting-booking-open-time" value="08:00" class="w-full py-2.5 px-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-bold text-slate-500 uppercase mb-1">เวลาปิดระบบ</label>
+                                        <input type="time" id="setting-booking-close-time" value="17:00" class="w-full py-2.5 px-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none">
+                                    </div>
+                                </div>
+
+                                <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 font-medium leading-relaxed">
+                                    💡 <b>กติกาการจองวันถัดไปอัตโนมัติ:</b><br>
+                                    • จองก่อน <b>12.00 น.</b> เลือกเข้าวันพรุ่งนี้ได้ (พร้อมแจ้งเตือนให้หัวหน้าอนุมัติก่อน 12.00 น.)<br>
+                                    • จองหลัง <b>12.00 น.</b> เลือกได้ตั้งแต่วันมะรืนเป็นต้นไป (สูงสุดไม่เกิน 30 วัน)
+                                </div>
+                            </div>
+
+                            <button type="button" id="save-settings-btn" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md transition-all text-sm flex items-center justify-center gap-2 btn-press">
+                                💾 บันทึกการตั้งค่าระบบ
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Modals -->
     <div id="affiliate-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm overflow-y-auto h-full w-full z-[100] flex items-center justify-center opacity-0 transition-opacity">
         <div class="relative mx-auto p-0 border border-slate-200 w-full max-w-3xl shadow-lg rounded-2xl bg-white modal-container scale-95 transition-all overflow-hidden flex flex-col max-h-[95vh]">
             <div class="p-5 border-b border-slate-100 flex justify-between items-center bg-indigo-600">
@@ -401,15 +505,16 @@
             <div class="p-6 overflow-y-auto bg-white flex-grow">
                 <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 shadow-sm mb-6">
                     <h4 class="text-sm font-bold text-slate-800 mb-3 border-b border-slate-100 pb-2">ข้อมูลพนักงาน (เข้าฟรี)</h4>
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div><label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">ชื่อบริษัท / โครงการ <span class="text-red-500">*</span></label><input type="text" id="aff-company" placeholder="เช่น บจก. เอบีซี" class="w-full py-2 px-3 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500"></div>
                         <div><label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">ชื่อ-สกุลพนักงาน <span class="text-red-500">*</span></label><input type="text" id="aff-name" placeholder="ชื่อพนักงานเครือ" class="w-full py-2 px-3 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500"></div>
+                        <div><label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">เลขบัตรประชาชนพนักงานในเครือ (13 หลัก) <span class="text-red-500">*</span></label><input type="text" id="aff-idcard" maxlength="13" placeholder="เลขบัตรประชาชน 13 หลัก" class="w-full py-2 px-3 border border-slate-200 rounded-lg text-sm font-mono outline-none focus:ring-2 focus:ring-indigo-500"></div>
                         <div><label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">วันที่เข้าใช้บริการ <span class="text-red-500">*</span></label><input type="date" id="aff-date" class="w-full py-2 px-3 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500"></div>
                     </div>
                 </div>
 
                 <div class="bg-amber-50 p-4 rounded-xl border border-amber-200 shadow-sm mb-4">
-                    <h4 class="text-sm font-bold text-amber-800 mb-3 border-b border-amber-100 pb-2">เพิ่มผู้ติดตาม (บังคับลด 50%)</h4>
+                    <h4 class="text-sm font-bold text-amber-800 mb-3 border-b border-amber-100 pb-2">เพิ่มผู้ติดตาม (สิทธิ์ 50%)</h4>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
                         <div><input type="text" id="aff-guest-name" placeholder="ชื่อ-สกุล" class="w-full py-2 px-3 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-amber-500"></div>
                         <div><input type="text" id="aff-guest-id" placeholder="เลขบัตร 13 หลัก" maxlength="13" class="w-full py-2 px-3 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-amber-500"></div>
@@ -555,10 +660,11 @@
                                 <div>
                                     <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">ระดับโควตาพนักงาน (Pricing Tier)</label>
                                     <select id="user-form-position" class="w-full py-2 px-3 bg-blue-50 border border-blue-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 font-bold text-[#0054a8]">
-                                        <option value="Tier1_Staff">Tier 1: Staff/Sup (ฟรี 4 ท่าน)</option>
-                                        <option value="Tier2_Asst">Tier 2 (Asst): Asst Manager (ฟรี 5 ท่าน - ผ่านหัวหน้า)</option>
-                                        <option value="Tier2_Manager">Tier 2 (Mgr): Manager (ฟรี 5 ท่าน - ผู้บริหารอนุมัติ)</option>
-                                        <option value="Tier3_Director">Tier 3: Director (ไม่จำกัด - ผู้บริหารอนุมัติ)</option>
+                                        <option value="Tier1_Staff">T1: Staff/Sup (ฟรี 4 สิทธิ์ - ผ่านหัวหน้า)</option>
+                                        <option value="Tier2_Asst">T2: Asst Manager (ฟรี 5 สิทธิ์ - ผ่านหัวหน้า)</option>
+                                        <option value="Tier2_Manager">T3: Manager (ฟรี 5 สิทธิ์ - ผู้บริหารอนุมัติ)</option>
+                                        <option value="Tier3_Director">T4: Director (ไม่จำกัดสิทธิ์ - ผู้บริหารอนุมัติ)</option>
+                                        <option value="Tier5_VIP">T5: ระดับพิเศษ (ไม่จำกัดสิทธิ์ - อนุมัติโดยพี่กอย)</option>
                                     </select>
                                 </div>
                                 
@@ -583,8 +689,8 @@
                                         <div class="flex items-center gap-3">
                                             <div class="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-600 group-hover:scale-110 transition-transform"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M2.166 4.999A11.954 11.954 0 0010 1.944 11.954 11.954 0 0017.834 5c.11.65.166 1.32.166 2.001 0 5.225-3.34 9.67-8 11.317C5.34 16.67 2 12.225 2 7c0-.682.057-1.35.166-2.001zm11.541 3.708a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path></svg></div>
                                             <div>
-                                                <div class="text-sm font-bold text-indigo-700">ผู้อนุมัติระดับผู้บริหาร (Mgr / Dir)</div>
-                                                <div class="text-[10px] text-slate-500">อนุมัติคำขอของ Manager & Director จบในขั้นเดียว</div>
+                                                <div class="text-sm font-bold text-indigo-700">ผู้อนุมัติระดับผู้บริหาร (T3 / T4)</div>
+                                                <div class="text-[10px] text-slate-500">อนุมัติคำขอของ T3 (Manager) & T4 (Director) จบในขั้นเดียว</div>
                                             </div>
                                         </div>
                                         <div class="relative">
@@ -593,6 +699,21 @@
                                         </div>
                                     </label>
                                     
+                                    <!-- Toggle Switch 1.6: T5 Approver (พี่กอย) -->
+                                    <label class="flex items-center justify-between cursor-pointer group">
+                                        <div class="flex items-center gap-3">
+                                            <div class="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center text-amber-600 group-hover:scale-110 transition-transform"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"></path></svg></div>
+                                            <div>
+                                                <div class="text-sm font-bold text-amber-700">ผู้อนุมัติระดับ T5 (พี่กอย)</div>
+                                                <div class="text-[10px] text-slate-500">อนุมัติคำขอของระดับ T5 จบในขั้นเดียว</div>
+                                            </div>
+                                        </div>
+                                        <div class="relative">
+                                            <input type="checkbox" id="user-form-is-t5-approver" class="sr-only peer">
+                                            <div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
+                                        </div>
+                                    </label>
+
                                     <!-- Toggle Switch 2 -->
                                     <label class="flex items-center justify-between cursor-pointer group">
                                         <div class="flex items-center gap-3">

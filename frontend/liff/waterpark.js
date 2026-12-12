@@ -20,34 +20,83 @@ const WPState = {
     tier: 'Tier1_Staff',
     maxFree: 4,
     freeRemaining: 0,
-    isFreeQuotaLocked: false, 
+    freeUsedByMonth: {},
+    isFreeQuotaLocked: false,
     relatives: [],
     regUnlocked: false,
-    
-    cart: [], 
-    relativesCart: [], 
-    
-    allBookings: [],     
-    editingBookingId: null 
+
+    cart: [],
+    relativesCart: [],
+
+    allBookings: [],
+    editingBookingId: null,
+    editingOldMonthKey: null,
+    editingOldFreeCount: 0,
+    bookingRules: null
 };
+
+function getBangkokTodayPartsJS() {
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Bangkok',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23'
+    });
+    const parts = {};
+    for (const p of fmt.formatToParts(new Date())) {
+        if (p.type !== 'literal') parts[p.type] = p.value;
+    }
+    const hour = parseInt(parts.hour, 10);
+    const minute = parseInt(parts.minute, 10);
+    return {
+        dateStr: `${parts.year}-${parts.month}-${parts.day}`,
+        totalMinutes: hour * 60 + minute,
+        timeStr: `${parts.hour}:${parts.minute}`
+    };
+}
+
+function addDaysJS(dateStr, days) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+function diffDaysJS(fromDateStr, toDateStr) {
+    const [y1, m1, d1] = fromDateStr.split('-').map(Number);
+    const [y2, m2, d2] = toDateStr.split('-').map(Number);
+    return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / (1000 * 60 * 60 * 24));
+}
+
+function getEffectiveBookingBounds() {
+    const nowBkk = getBangkokTodayPartsJS();
+    const rules = WPState.bookingRules || {};
+    const serverDateStr = rules.serverDateStr || nowBkk.dateStr;
+    const isBeforeNoon = typeof rules.isBeforeNoon === 'boolean' ? rules.isBeforeNoon : nowBkk.totalMinutes < 12 * 60;
+    const minVisitDate = rules.minVisitDate || addDaysJS(serverDateStr, isBeforeNoon ? 1 : 2);
+    const maxVisitDate = rules.maxVisitDate || addDaysJS(serverDateStr, 30);
+    return { serverDateStr, isBeforeNoon, minVisitDate, maxVisitDate };
+}
 
 document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('wp-user-name').textContent = currentUser.name;
-    
-    const today = new Date();
-    const todayStr = today.toISOString().split('T')[0];
-    const d = new Date(); 
-    d.setDate(d.getDate() + 3);
-    const defaultDateStr = d.toISOString().split('T')[0];
-    
+
+    const bounds = getEffectiveBookingBounds();
+    const defaultDateStr = addDaysJS(bounds.serverDateStr, 3);
+
     const dateInput = document.getElementById('wp-visit-date');
     if (dateInput) {
-        dateInput.min = todayStr;
-        dateInput.value = defaultDateStr;
-        dateInput.addEventListener('change', checkUrgentDate);
+        dateInput.min = bounds.minVisitDate;
+        dateInput.max = bounds.maxVisitDate;
+        dateInput.value = defaultDateStr < bounds.minVisitDate ? bounds.minVisitDate : defaultDateStr;
+        dateInput.addEventListener('change', () => {
+            checkUrgentDate();
+            recalculateQuotaForSelectedDate();
+        });
     }
-    
-    injectImageModal(); 
+
+    injectImageModal();
     loadWaterparkDashboard();
     setupEventListeners();
 });
@@ -55,14 +104,19 @@ document.addEventListener('DOMContentLoaded', () => {
 function checkUrgentDate() {
     const dateInput = document.getElementById('wp-visit-date');
     if (!dateInput || !dateInput.value) return;
-    
-    const vDate = new Date(dateInput.value); vDate.setHours(0,0,0,0);
-    const tDate = new Date(); tDate.setHours(0,0,0,0);
-    const diffDays = Math.floor((vDate - tDate) / (1000 * 60 * 60 * 24));
+
+    const bounds = getEffectiveBookingBounds();
+    const diffDays = diffDaysJS(bounds.serverDateStr, dateInput.value);
+
+    const noonWarn = document.getElementById('wp-nextday-noon-warning');
+    if (noonWarn) {
+        if (diffDays === 1 && bounds.isBeforeNoon) noonWarn.classList.remove('hidden');
+        else noonWarn.classList.add('hidden');
+    }
 
     const container = document.getElementById('urgent-reason-container');
     if (container) {
-        if (diffDays < 3 && diffDays >= 0) {
+        if (diffDays < 3 && diffDays >= 1) {
             container.classList.remove('hidden');
         } else {
             container.classList.add('hidden');
@@ -89,29 +143,120 @@ async function apiCall(endpoint, method = 'GET', body = null) {
     return data;
 }
 
+function isUnlimitedTier(tier) {
+    return tier === 'Tier3_Director' || tier === 'Tier5_VIP';
+}
+
+function applyBookingMenuAndHoursRules() {
+    const rules = WPState.bookingRules || {};
+    const navBooking = document.getElementById('nav-tab-booking');
+    const navHistory = document.getElementById('nav-tab-history');
+    const tabBooking = document.getElementById('tab-booking');
+    const tabHistory = document.getElementById('tab-history');
+
+    const bookingEnabled = rules.wpBookingEnabled !== false;
+    const historyEnabled = rules.wpHistoryEnabled !== false;
+
+    if (navBooking) navBooking.classList.toggle('hidden', !bookingEnabled);
+    if (navHistory) navHistory.classList.toggle('hidden', !historyEnabled);
+
+    if (!bookingEnabled && historyEnabled && tabBooking?.classList.contains('active')) {
+        if (typeof switchTab === 'function') switchTab('tab-history', navHistory);
+    } else if (!historyEnabled && bookingEnabled && tabHistory?.classList.contains('active')) {
+        if (typeof switchTab === 'function') switchTab('tab-booking', navBooking);
+    }
+
+    const dateInput = document.getElementById('wp-visit-date');
+    const bounds = getEffectiveBookingBounds();
+    if (dateInput) {
+        dateInput.min = bounds.minVisitDate;
+        dateInput.max = bounds.maxVisitDate;
+        if (!dateInput.value || dateInput.value < bounds.minVisitDate || dateInput.value > bounds.maxVisitDate) {
+            const preferred = addDaysJS(bounds.serverDateStr, 3);
+            dateInput.value = (preferred >= bounds.minVisitDate && preferred <= bounds.maxVisitDate) ? preferred : bounds.minVisitDate;
+        }
+    }
+
+    const hintEl = document.getElementById('wp-date-rules-hint');
+    if (hintEl) {
+        hintEl.textContent = bounds.isBeforeNoon
+            ? '📌 จองก่อน 12.00 น. เลือกเข้าพรุ่งนี้ได้ (ต้องให้หัวหน้าอนุมัติก่อน 12.00 น.) • จองล่วงหน้าสูงสุด 30 วัน'
+            : '📌 เลยเวลา 12.00 น. แล้ว สามารถเลือกจองได้ตั้งแต่วันมะรืนเป็นต้นไป • จองล่วงหน้าสูงสุด 30 วัน';
+    }
+
+    const closedBanner = document.getElementById('wp-booking-closed-banner');
+    const closedTitle = document.getElementById('wp-booking-closed-title');
+    const closedDesc = document.getElementById('wp-booking-closed-desc');
+    const formFields = document.getElementById('wp-booking-form-fields');
+    const submitBtn = document.getElementById('wp-btn-submit');
+
+    const openTime = rules.bookingOpenTime || '08:00';
+    const closeTime = rules.bookingCloseTime || '17:00';
+    const withinHours = !rules.bookingHoursEnabled || rules.isWithinBookingHours !== false;
+
+    if (!bookingEnabled) {
+        closedBanner?.classList.remove('hidden');
+        if (closedTitle) closedTitle.textContent = '🚫 เมนูจองสิทธิ์เข้าสวนน้ำปิดให้บริการชั่วคราว';
+        if (closedDesc) closedDesc.textContent = 'กรุณาติดต่อฝ่ายบุคคล (HR) หากต้องการสอบถามข้อมูลเพิ่มเติม';
+        formFields?.classList.add('opacity-50', 'pointer-events-none');
+        if (submitBtn) submitBtn.disabled = true;
+    } else if (!withinHours) {
+        closedBanner?.classList.remove('hidden');
+        if (closedTitle) closedTitle.textContent = `⏰ ระบบเปิดให้จองสิทธิ์ตั้งแต่เวลา ${openTime}–${closeTime} น.`;
+        if (closedDesc) closedDesc.textContent = `ขณะนี้เวลา ${rules.serverTimeStr || ''} น. อยู่นอกเวลาทำการ (สามารถดูประวัติการจองได้ตามปกติ)`;
+        formFields?.classList.add('opacity-50', 'pointer-events-none');
+        if (submitBtn) submitBtn.disabled = true;
+    } else {
+        closedBanner?.classList.add('hidden');
+        formFields?.classList.remove('opacity-50', 'pointer-events-none');
+        if (submitBtn) submitBtn.disabled = false;
+    }
+
+    checkUrgentDate();
+}
+
+function recalculateQuotaForSelectedDate() {
+    const dateInput = document.getElementById('wp-visit-date');
+    const selectedDateStr = dateInput?.value || getEffectiveBookingBounds().minVisitDate;
+    const monthKey = selectedDateStr.slice(0, 7);
+
+    let usedInMonth = (WPState.freeUsedByMonth && WPState.freeUsedByMonth[monthKey]) || 0;
+    if (WPState.editingBookingId && WPState.editingOldMonthKey === monthKey) {
+        usedInMonth = Math.max(0, usedInMonth - (WPState.editingOldFreeCount || 0));
+    }
+
+    if (isUnlimitedTier(WPState.tier)) {
+        WPState.freeRemaining = 999999;
+        WPState.isFreeQuotaLocked = false;
+    } else {
+        WPState.freeRemaining = Math.max(0, (WPState.maxFree || 0) - usedInMonth);
+        WPState.isFreeQuotaLocked = WPState.freeRemaining <= 0;
+    }
+
+    setupUIByTier();
+    renderCart();
+}
+
 async function loadWaterparkDashboard() {
     try {
-        const data = await apiCall(`/api/waterpark/dashboard/${currentUser.username}`);
-        
+        const visitDateVal = document.getElementById('wp-visit-date')?.value || '';
+        const q = visitDateVal ? `?visitDate=${encodeURIComponent(visitDateVal)}` : '';
+        const data = await apiCall(`/api/waterpark/dashboard/${currentUser.username}${q}`);
+
         WPState.tier = data.tier;
         WPState.maxFree = data.maxFree;
-        WPState.freeRemaining = data.freeRemaining;
-        WPState.isFreeQuotaLocked = data.isFreeQuotaLocked || false; 
+        WPState.freeUsedByMonth = data.freeUsedByMonth || {};
         WPState.relatives = data.relatives || [];
         WPState.regUnlocked = data.regUnlocked || false;
         WPState.allBookings = data.allBookings || [];
+        WPState.bookingRules = data.bookingRules || null;
 
-        if (WPState.isFreeQuotaLocked && WPState.tier !== 'Tier3_Director') {
-            WPState.freeRemaining = 0;
-        }
+        applyBookingMenuAndHoursRules();
+        recalculateQuotaForSelectedDate();
 
-        setupUIByTier();
-        
-        document.getElementById('wp-free-remain').textContent = WPState.freeRemaining;
-        document.getElementById('wp-free-total').textContent = `/ ${WPState.maxFree === 999999 ? '∞' : WPState.maxFree}`;
-        
+        renderLatestStatus(data.allBookings);
         renderHistory(data.allBookings);
-        renderWaterparkTrackerWidget();
+        if (typeof renderWaterparkTrackerWidget === 'function') renderWaterparkTrackerWidget();
 
     } catch (error) {
         showNotification(error.message, 'error');
@@ -140,7 +285,13 @@ function renderLatestStatus(bookings) {
     const d = new Date(activeBooking.visitDate).toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
     
     let statusHtml = '';
-    if (activeBooking.status === 'Pending_Head') statusHtml = activeBooking.isExecutiveApproval ? '<span class="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-sky-100 text-sky-700 border border-sky-200 shadow-sm">รอผู้บริหารอนุมัติ</span>' : '<span class="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-700 border border-yellow-200 shadow-sm">รอหัวหน้าแผนก</span>';
+    if (activeBooking.status === 'Pending_Head') {
+        statusHtml = activeBooking.isT5Approval
+            ? '<span class="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-amber-100 text-amber-800 border border-amber-200 shadow-sm">รอพี่กอยอนุมัติ (T5)</span>'
+            : activeBooking.isExecutiveApproval
+                ? '<span class="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-sky-100 text-sky-700 border border-sky-200 shadow-sm">รอผู้บริหารอนุมัติ</span>'
+                : '<span class="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-700 border border-yellow-200 shadow-sm">รอหัวหน้าแผนก</span>';
+    }
     else if (activeBooking.status === 'Pending_HR') statusHtml = '<span class="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-orange-100 text-orange-700 border border-orange-200 shadow-sm">รอ HR อนุมัติ</span>';
     else if (activeBooking.status === 'Approved') statusHtml = '<span class="px-2.5 py-1 text-[10px] font-bold rounded-lg bg-emerald-100 text-emerald-700 border border-emerald-200 shadow-sm">อนุมัติแล้ว</span>';
 
@@ -161,28 +312,30 @@ function renderLatestStatus(bookings) {
 }
 
 function setupUIByTier() {
-    
     const note = document.getElementById('wp-quota-note');
-    
     const btnDiscount = document.getElementById('wp-btn-add-guest-discount');
     const btnFree = document.getElementById('wp-btn-add-guest');
     const toggleBtnText = document.getElementById('wp-toggle-freeform-text');
 
-    if (WPState.isFreeQuotaLocked && WPState.tier !== 'Tier3_Director') {
-        if(note) note.innerHTML = '<span class="text-yellow-700">⚠️ โควต้าฟรีระงับชั่วคราว มีคิวล่วงหน้าค้างอยู่ (เพิ่มแบบลด 50% ได้)</span>';
+    if (WPState.isFreeQuotaLocked && !isUnlimitedTier(WPState.tier)) {
+        if (note) {
+            note.innerHTML = '<span class="text-amber-800">⚠️ ใช้สิทธิ์ฟรีครบตามโควตาแล้ว ระบบกำหนดให้เพิ่มผู้ติดตามโดยใช้ <b>สิทธิ์ 50%</b></span>';
+            note.className = 'text-xs font-bold mb-4 px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-800';
+        }
     } else {
+        if (note) note.className = 'text-xs font-bold mb-4 px-3.5 py-2.5 rounded-xl bg-blue-50/90 border border-blue-200 text-[#0054a8]';
         if (WPState.tier === 'Tier1_Staff') {
-            if(note) note.textContent = WPState.regUnlocked ? 'ระบบเปิดให้แก้ไขญาติได้ กรุณาเพิ่มรายชื่อที่แผงด้านล่างก่อนจอง (สูงสุด 8 คน)' : 'หากต้องการเพิ่มบุคคลภายนอก สามารถเพิ่มได้ที่ฟอร์มด้านขวา (ลด 50%)';
+            if (note) note.textContent = WPState.regUnlocked
+                ? 'ระบบเปิดให้แก้ไขญาติได้ กรุณาเพิ่มรายชื่อที่แท็บจัดการรายชื่อญาติ (สูงสุด 8 คน)'
+                : 'เลือกญาติเพื่อใช้โควต้าฟรี หรือเพิ่มบุคคลภายนอก (สิทธิ์ 50%)';
         } else if (WPState.tier === 'Tier2_Asst' || WPState.tier === 'Tier2_Manager') {
-            if(note) note.textContent = 'สามารถพิมพ์ชื่อเพื่อใช้โควต้าฟรี หรือกดปุ่มลด 50% หากไม่ต้องการหักโควต้า';
-        } else if (WPState.tier === 'Tier3_Director') {
-            if(note) note.textContent = 'สิทธิ์จองฟรีไม่จำกัดจำนวน';
+            if (note) note.textContent = 'สามารถกรอกข้อมูลเพื่อใช้โควต้าฟรี หรือกดปุ่มเพิ่ม (สิทธิ์ 50%) หากไม่ต้องการหักโควต้า';
+        } else if (isUnlimitedTier(WPState.tier)) {
+            if (note) note.textContent = 'สิทธิ์จองฟรีไม่จำกัดจำนวน';
         }
     }
 
     if (WPState.tier === 'Tier1_Staff') {
-        
-        
         if (WPState.regUnlocked) {
             document.getElementById('wp-relative-panel')?.classList.remove('hidden');
             document.getElementById('nav-tab-relatives')?.classList.remove('hidden');
@@ -190,53 +343,59 @@ function setupUIByTier() {
             document.getElementById('wp-relative-panel')?.classList.add('hidden');
             document.getElementById('nav-tab-relatives')?.classList.add('hidden');
         }
-        
-        document.getElementById('wp-guest-dropdown-section')?.classList.remove('hidden'); 
-        
-        if (toggleBtnText) toggleBtnText.innerHTML = 'เพิ่มบุคคลภายนอก <span class="text-amber-400">(ลด 50%)</span>';
-        document.getElementById('wp-freeform-label').innerHTML = 'บุคคลภายนอก (ส่วนลด 50%) ไม่จำกัดจำนวน ไม่หักโควต้าฟรี';
-        
+
+        document.getElementById('wp-guest-dropdown-section')?.classList.remove('hidden');
+
+        if (toggleBtnText) toggleBtnText.innerHTML = 'เพิ่มบุคคลภายนอก <span class="text-amber-600 font-black">(สิทธิ์ 50%)</span>';
+        document.getElementById('wp-freeform-label').innerHTML = 'บุคคลภายนอก (สิทธิ์ 50%) ไม่จำกัดจำนวน ไม่หักโควต้าฟรี';
+
         const box = document.getElementById('wp-freeform-box');
-        if(box) box.className = 'p-5 bg-amber-900/20 border border-amber-200 rounded-2xl shadow-inner relative backdrop-blur-sm';
-        
-        if(btnFree) {
-            btnFree.className = 'w-full bg-amber-500/10 border border-amber-200 text-amber-400 hover:bg-amber-100 font-bold py-3 px-4 rounded-xl shadow-sm transition-all text-xs flex justify-center items-center gap-1.5';
+        if (box) box.className = 'p-5 bg-amber-50 border border-amber-200 rounded-2xl shadow-inner relative';
+
+        if (btnFree) {
+            btnFree.className = 'w-full bg-amber-100 border border-amber-300 text-amber-800 hover:bg-amber-200 font-bold py-3 px-4 rounded-xl shadow-sm transition-all text-xs flex justify-center items-center gap-1.5';
             btnFree.dataset.forceDiscount = 'true';
         }
         const textLabel = document.getElementById('wp-btn-add-guest-text');
-        if(textLabel) textLabel.textContent = 'เพิ่มลงตะกร้า (ลด 50%)';
-        
-        if(btnDiscount) btnDiscount.classList.add('hidden'); 
+        if (textLabel) textLabel.textContent = 'เพิ่มลงตะกร้า (สิทธิ์ 50%)';
+
+        if (btnDiscount) btnDiscount.classList.add('hidden');
         renderRelativesList();
-    } 
-    else {
+    } else {
         document.getElementById('wp-relative-panel')?.classList.add('hidden');
         document.getElementById('nav-tab-relatives')?.classList.add('hidden');
-        
-        if (WPState.tier === 'Tier2_Asst' || WPState.tier === 'Tier2_Manager') {
-            
-            if(btnDiscount) { btnDiscount.classList.remove('hidden'); btnDiscount.classList.add('flex'); }
-        } else if (WPState.tier === 'Tier3_Director') {
-            
-            document.getElementById('wp-free-remain').textContent = '∞';
-            document.getElementById('wp-free-total').textContent = '';
-            if(btnDiscount) btnDiscount.classList.add('hidden'); 
-        }
-        
         document.getElementById('wp-guest-dropdown-section')?.classList.add('hidden');
-        
-        if (toggleBtnText) toggleBtnText.textContent = 'เพิ่มรายชื่อผู้ติดตาม';
-        document.getElementById('wp-freeform-label').textContent = 'กรอกข้อมูลผู้ติดตาม';
-        
+
+        if ((WPState.tier === 'Tier2_Asst' || WPState.tier === 'Tier2_Manager') && !WPState.isFreeQuotaLocked) {
+            if (btnDiscount) { btnDiscount.classList.remove('hidden'); btnDiscount.classList.add('flex'); }
+        } else {
+            if (btnDiscount) { btnDiscount.classList.add('hidden'); btnDiscount.classList.remove('flex'); }
+        }
+
+        if (toggleBtnText) {
+            toggleBtnText.innerHTML = WPState.isFreeQuotaLocked
+                ? 'เพิ่มรายชื่อผู้ติดตาม <span class="text-amber-600 font-black">(สิทธิ์ 50%)</span>'
+                : 'เพิ่มรายชื่อผู้ติดตาม';
+        }
+        document.getElementById('wp-freeform-label').textContent = WPState.isFreeQuotaLocked
+            ? 'กรอกข้อมูลผู้ติดตาม (สิทธิ์ 50% เนื่องจากใช้สิทธิ์ฟรีครบแล้ว)'
+            : 'กรอกข้อมูลผู้ติดตาม';
+
         const box = document.getElementById('wp-freeform-box');
-        if(box) box.className = 'p-5 bg-white/80 backdrop-blur-xl shadow-lg border border-[#27aae1]/30 rounded-2xl shadow-inner relative backdrop-blur-sm';
-        
-        if(btnFree) {
-            btnFree.className = 'w-full bg-white/10 border border-[#27aae1]/40 text-slate-800 hover:bg-white/80 backdrop-blur-xl shadow-lg/20 font-bold py-3 px-4 rounded-xl shadow-sm transition-all text-xs flex justify-center items-center gap-1.5';
-            btnFree.dataset.forceDiscount = 'false'; 
+        if (box) box.className = WPState.isFreeQuotaLocked
+            ? 'p-5 bg-amber-50 border border-amber-200 rounded-2xl shadow-inner relative'
+            : 'p-5 bg-white/80 backdrop-blur-xl shadow-lg border border-[#27aae1]/30 rounded-2xl shadow-inner relative';
+
+        if (btnFree) {
+            btnFree.className = WPState.isFreeQuotaLocked
+                ? 'w-full bg-amber-100 border border-amber-300 text-amber-800 hover:bg-amber-200 font-bold py-3 px-4 rounded-xl shadow-sm transition-all text-xs flex justify-center items-center gap-1.5'
+                : 'w-full bg-[#0054a8] hover:bg-blue-600 text-white font-bold py-3 px-4 rounded-xl shadow-sm transition-all text-xs flex justify-center items-center gap-1.5';
+            btnFree.dataset.forceDiscount = WPState.isFreeQuotaLocked ? 'true' : 'false';
         }
         const textLabel = document.getElementById('wp-btn-add-guest-text');
-        if(textLabel) textLabel.textContent = WPState.isFreeQuotaLocked ? 'เพิ่มลงตะกร้า (ถูกปัดเป็นลด 50%)' : 'เพิ่มลงตะกร้า (ใช้โควต้าฟรี)';
+        if (textLabel) textLabel.textContent = WPState.isFreeQuotaLocked
+            ? 'เพิ่มลงตะกร้า (สิทธิ์ 50% - ใช้สิทธิ์ฟรีครบแล้ว)'
+            : 'เพิ่มลงตะกร้า (ใช้โควต้าฟรี)';
     }
 
     document.getElementById('wp-guest-freeform-section')?.classList.add('hidden');
@@ -284,7 +443,7 @@ function renderRelativesList() {
     const dropdownSection = document.getElementById('wp-guest-dropdown-section');
     if (!dropdownSection) return;
 
-    let html = `<label class="block text-[10px] font-bold text-slate-600 uppercase tracking-widest mb-3">เลือกจากรายชื่อที่ลงทะเบียนไว้ <span class="${WPState.isFreeQuotaLocked ? 'text-amber-400' : 'text-emerald-400'} normal-case tracking-normal ml-1">(${WPState.isFreeQuotaLocked ? 'ถูกระงับ จะถูกปัดเป็นลด 50%' : 'ใช้โควต้าฟรี'})</span></label>`;
+    let html = `<label class="block text-[10px] font-bold text-slate-600 uppercase tracking-widest mb-3">เลือกจากรายชื่อที่ลงทะเบียนไว้ <span class="${WPState.isFreeQuotaLocked ? 'text-amber-600' : 'text-emerald-600'} normal-case tracking-normal ml-1">(${WPState.isFreeQuotaLocked ? 'ใช้สิทธิ์ฟรีครบแล้ว • ใช้สิทธิ์ 50%' : 'ใช้โควต้าฟรี'})</span></label>`;
 
     if (WPState.relatives.length === 0) {
         html += `<div class="bg-white/80 backdrop-blur-xl shadow-lg border border-[#27aae1]/30 rounded-xl p-4 text-center"><p class="text-xs text-slate-700 font-medium">ยังไม่มีรายชื่อญาติในระบบ (กรุณาติดต่อ HR)</p></div>`;
@@ -315,9 +474,9 @@ function renderRelativesList() {
     }
     
     if (WPState.isFreeQuotaLocked) {
-        html += `<p class="text-[9px] text-amber-500 mt-2 font-bold">* โควต้าฟรีถูกระงับชั่วคราวเนื่องจากคิวจองล่วงหน้า จะได้ส่วนลด 50% แทน</p>`;
+        html += `<p class="text-[10px] text-amber-700 mt-2 font-bold">* ใช้สิทธิ์ฟรีครบตามโควตาแล้ว สามารถเพิ่มผู้ติดตามโดยใช้ <b>สิทธิ์ 50%</b> ได้</p>`;
     } else {
-        html += `<p class="text-[9px] text-slate-700 mt-2">* หากโควต้าฟรีเดือนนี้หมด ระบบจะปัดเป็นส่วนลด 50% ให้โดยอัตโนมัติ</p>`;
+        html += `<p class="text-[10px] text-slate-600 mt-2">* หากใช้สิทธิ์ฟรีครบตามโควตาของเดือนนั้นแล้ว ระบบจะกำหนดเป็น <b>สิทธิ์ 50%</b> โดยอัตโนมัติ</p>`;
     }
     
     dropdownSection.innerHTML = html;
@@ -390,16 +549,18 @@ function renderCart() {
         WPState.cart.forEach((guest, index) => {
             let badge = '';
             if (guest.forceDiscount) {
-                badge = '<span class="text-[9px] font-bold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-md border border-amber-200 shadow-sm whitespace-nowrap">ลด 50%</span>';
+                badge = WPState.isFreeQuotaLocked
+                    ? '<span class="text-[9px] font-bold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-md border border-amber-200 shadow-sm whitespace-nowrap">สิทธิ์ 50% (ใช้สิทธิ์ครบแล้ว)</span>'
+                    : '<span class="text-[9px] font-bold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-md border border-amber-200 shadow-sm whitespace-nowrap">สิทธิ์ 50%</span>';
             } else {
-                if (WPState.tier === 'Tier3_Director') {
+                if (isUnlimitedTier(WPState.tier)) {
                     badge = '<span class="text-[9px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-md border border-emerald-200 shadow-sm whitespace-nowrap">เข้าฟรี</span>';
                 } else if (freeSpotsLeftDisplay > 0) {
                     badge = '<span class="text-[9px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-md border border-emerald-200 shadow-sm whitespace-nowrap">ฟรี (โควต้า)</span>';
                     freeSpotsLeftDisplay--;
-                    currentFreeUsedInCart++; 
+                    currentFreeUsedInCart++;
                 } else {
-                    badge = '<span class="text-[9px] font-bold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-md border border-amber-200 shadow-sm whitespace-nowrap">ลด 50% (เกินโควต้า)</span>';
+                    badge = '<span class="text-[9px] font-bold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-md border border-amber-200 shadow-sm whitespace-nowrap">สิทธิ์ 50% (ใช้สิทธิ์ครบแล้ว)</span>';
                 }
             }
 
@@ -426,12 +587,15 @@ function renderCart() {
     }
 
     const remainEl = document.getElementById('wp-free-remain');
+    const totalEl = document.getElementById('wp-free-total');
     if (remainEl) {
-        if (WPState.tier === 'Tier3_Director') {
-            remainEl.textContent = '∞';
+        if (isUnlimitedTier(WPState.tier)) {
+            remainEl.textContent = 'ไม่จำกัด';
+            if (totalEl) totalEl.textContent = 'สิทธิ์';
         } else {
             const actualRemain = Math.max(0, WPState.freeRemaining - currentFreeUsedInCart);
             remainEl.textContent = actualRemain;
+            if (totalEl) totalEl.textContent = 'สิทธิ์';
         }
     }
 
@@ -459,7 +623,7 @@ function renderHistory(bookings) {
         
         const isCancelable = (b.status === 'Pending_Head' || b.status === 'Pending_HR' || b.status === 'Returned');
 
-        if (b.status === 'Pending_Head') statusHtml = b.isExecutiveApproval ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-sky-100 text-sky-700 border border-sky-200 shadow-sm">รอผู้บริหารอนุมัติ</span>' : '<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-700 border border-yellow-200 shadow-sm">รอหัวหน้าอนุมัติ</span>';
+        if (b.status === 'Pending_Head') statusHtml = b.isT5Approval ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-amber-100 text-amber-800 border border-amber-200 shadow-sm">รอพี่กอยอนุมัติ (T5)</span>' : b.isExecutiveApproval ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-sky-100 text-sky-700 border border-sky-200 shadow-sm">รอผู้บริหารอนุมัติ</span>' : '<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-700 border border-yellow-200 shadow-sm">รอหัวหน้าอนุมัติ</span>';
         else if (b.status === 'Pending_HR') statusHtml = '<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-orange-100 text-orange-700 border border-orange-200 shadow-sm">รอ HR อนุมัติ</span>';
         else if (b.status === 'Approved') statusHtml = '<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-emerald-100 text-emerald-700 border border-emerald-200 shadow-sm">อนุมัติเรียบร้อย</span>';
         else if (b.status === 'Rejected') statusHtml = `<span class="px-2 py-0.5 text-[10px] font-bold rounded-lg bg-rose-500/20 text-rose-700 border border-rose-200">ไม่อนุมัติ</span>`;
@@ -476,7 +640,7 @@ function renderHistory(bookings) {
 
         let guestsHtml = b.guests.map(g => {
             const bClass = g.ticketType === 'FREE' ? 'bg-emerald-100 text-emerald-700 border-emerald-200' : 'bg-amber-100 text-amber-700 border-amber-200';
-            const bText = g.ticketType === 'FREE' ? 'ฟรี' : '50%';
+            const bText = g.ticketType === 'FREE' ? 'ฟรี' : 'สิทธิ์ 50%';
             return `<div class="flex justify-between items-center text-xs py-2.5 border-b border-[#27aae1]/10 last:border-0">
                         <span class="text-[#0054a8] font-medium truncate pr-2 flex items-center gap-3">
                             <img src="${getImageUrl(g.idCardImageUrl)}" class="w-10 h-6 object-cover rounded border border-[#27aae1]/30 shrink-0 cursor-pointer hover:scale-110 transition-transform" onclick="openImageModal(this.src)" title="คลิกเพื่อขยายรูป">
@@ -679,8 +843,13 @@ function setupEventListeners() {
             const booking = WPState.allBookings.find(b => b._id === id);
             
             if(booking) {
-                WPState.editingBookingId = id; 
-                document.getElementById('wp-visit-date').value = booking.visitDate.split('T')[0];
+                WPState.editingBookingId = id;
+                const oldVisitStr = booking.visitDate.split('T')[0];
+                WPState.editingOldMonthKey = oldVisitStr.slice(0, 7);
+                WPState.editingOldFreeCount = typeof booking.totalFreeGuestsUsed === 'number'
+                    ? booking.totalFreeGuestsUsed
+                    : (booking.guests || []).filter(g => g.ticketType === 'FREE').length;
+                document.getElementById('wp-visit-date').value = oldVisitStr;
                 document.getElementById('wp-emp-enter').checked = booking.isEmployeeEntering;
                 
                 checkUrgentDate(); 
@@ -693,11 +862,11 @@ function setupEventListeners() {
                     fullName: g.fullName,
                     idCardNumber: g.idCardNumber,
                     idCardExpiry: g.idCardExpiry,
-                    idCardImageUrl: g.idCardImageUrl, 
-                    forceDiscount: g.ticketType === '50_DISCOUNT' 
+                    idCardImageUrl: g.idCardImageUrl,
+                    forceDiscount: g.ticketType === '50_DISCOUNT'
                 }));
-                
-                renderCart();
+
+                recalculateQuotaForSelectedDate();
                 closeWpHistoryModal();
                 window.scrollTo({ top: 0, behavior: 'smooth' }); 
                 
@@ -767,10 +936,24 @@ function setupEventListeners() {
         if (!visitDate) return showNotification('กรุณาเลือกวันที่เข้าใช้บริการ', 'error');
         if (!isEmployeeEntering && WPState.cart.length === 0) return showNotification('กรุณาเพิ่มพนักงาน หรือ ผู้ติดตาม อย่างน้อย 1 คน', 'error');
 
-        const vDate = new Date(visitDate); vDate.setHours(0,0,0,0);
-        const tDate = new Date(); tDate.setHours(0,0,0,0);
-        if (vDate < tDate) return showNotification('ไม่สามารถทำรายการจองย้อนหลังได้', 'error');
-        const diffDays = Math.floor((vDate - tDate) / (1000 * 60 * 60 * 24));
+        const rules = WPState.bookingRules || {};
+        if (rules.wpBookingEnabled === false) {
+            return showNotification('เมนูจองสิทธิ์เข้าสวนน้ำปิดให้บริการชั่วคราว', 'error');
+        }
+        if (rules.bookingHoursEnabled !== false && rules.isWithinBookingHours === false) {
+            return showNotification(`ระบบเปิดให้จองสิทธิ์ได้ตั้งแต่เวลา ${rules.bookingOpenTime || '08:00'}–${rules.bookingCloseTime || '17:00'} น. เท่านั้น`, 'error');
+        }
+        const bounds = getEffectiveBookingBounds();
+        const diffDays = diffDaysJS(bounds.serverDateStr, visitDate);
+        if (diffDays <= 0) {
+            return showNotification('ไม่สามารถจองวันที่ผ่านมาแล้วหรือวันเดียวกันได้ กรุณาจองล่วงหน้าอย่างน้อย 1 วัน', 'error');
+        }
+        if (!bounds.isBeforeNoon && diffDays < 2) {
+            return showNotification('เลยเวลา 12.00 น. แล้ว ไม่สามารถจองใช้สิทธิ์ในวันพรุ่งนี้ได้ กรุณาเลือกจองตั้งแต่วันมะรืนเป็นต้นไป', 'error');
+        }
+        if (diffDays > 30) {
+            return showNotification('สามารถจองล่วงหน้าได้ไม่เกิน 30 วัน นับจากวันที่ทำรายการจอง', 'error');
+        }
         if (diffDays < 3 && urgentReason.trim() === '') {
             return showNotification('กรุณาระบุเหตุผลการจองด่วน (กล่องสีแดงด้านบน) ก่อนยืนยัน', 'error');
         }
@@ -796,7 +979,8 @@ function setupEventListeners() {
                 await apiCall(`/api/waterpark/book/${WPState.editingBookingId}`, 'PUT', { username: currentUser.username, visitDate, isEmployeeEntering, guests: WPState.cart, urgentReason });
                 showNotification('แก้ไขคำขอเข้าสวนน้ำสำเร็จ รอการอนุมัติ');
                 WPState.editingBookingId = null;
-                
+                WPState.editingOldMonthKey = null;
+                WPState.editingOldFreeCount = 0;
                 const submitBtn = document.getElementById('wp-btn-submit');
                 submitBtn.innerHTML = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg> ยืนยันการจองสิทธิ์';
                 submitBtn.classList.add('bg-cyan-600', 'hover:bg-cyan-700', 'shadow-cyan-200');
@@ -806,8 +990,9 @@ function setupEventListeners() {
                 showNotification('จองสิทธิ์เข้าสวนน้ำสำเร็จ รอการอนุมัติ');
             }
             
-            const d = new Date(); d.setDate(d.getDate() + 3);
-            document.getElementById('wp-visit-date').value = d.toISOString().split('T')[0];
+            const resetBounds = getEffectiveBookingBounds();
+            const prefDate = addDaysJS(resetBounds.serverDateStr, 3);
+            document.getElementById('wp-visit-date').value = prefDate >= resetBounds.minVisitDate ? prefDate : resetBounds.minVisitDate;
             const uContainer = document.getElementById('urgent-reason-container');
             if(uContainer) uContainer.classList.add('hidden');
             const uInput = document.getElementById('wp-urgent-reason');

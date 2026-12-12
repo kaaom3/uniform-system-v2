@@ -11,7 +11,17 @@ const PDFDocument = require('pdfkit');
 const https = require('https');
 const path = require('path'); 
 const fs = require('fs');     
-const jwt = require('jsonwebtoken'); 
+const jwt = require('jsonwebtoken');
+const {
+    getBangkokParts,
+    parseBangkokDateStr,
+    getBangkokMonthKey,
+    addDaysToDateStr,
+    diffCalendarDays,
+    toBangkokStorageDate,
+    isWithinTimeRange,
+    getOrCreateSystemSettings
+} = require('../utils/timeHelper');
 
 // นำเข้าไลบรารี googleapis
 const { google } = require('googleapis');
@@ -21,8 +31,167 @@ const tierMaxFree = {
     'Tier1_Staff': 4,
     'Tier2_Asst': 5,
     'Tier2_Manager': 5,
-    'Tier3_Director': 999999
+    'Tier3_Director': 999999,
+    'Tier5_VIP': 999999
 };
+
+async function validateBookingRulesAndSettings(visitDateInput) {
+    const settings = await getOrCreateSystemSettings();
+    if (settings.wpBookingEnabled === false) {
+        const err = new Error('เมนูจองสิทธิ์เข้าสวนน้ำปิดให้บริการชั่วคราว');
+        err.statusCode = 403;
+        throw err;
+    }
+
+    const now = getBangkokParts();
+    if (settings.bookingHoursEnabled !== false) {
+        const openTime = settings.bookingOpenTime || '08:00';
+        const closeTime = settings.bookingCloseTime || '17:00';
+        if (!isWithinTimeRange(now.totalMinutes, openTime, closeTime)) {
+            const err = new Error(`ระบบเปิดให้จองสิทธิ์ได้ตั้งแต่เวลา ${openTime}–${closeTime} น. เท่านั้น (เวลาปัจจุบัน ${now.timeStr} น.)`);
+            err.statusCode = 403;
+            throw err;
+        }
+    }
+
+    const visitDateStr = parseBangkokDateStr(visitDateInput);
+    if (!visitDateStr) {
+        const err = new Error('กรุณาระบุวันที่เข้าใช้บริการให้ถูกต้อง');
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const diffDays = diffCalendarDays(now.dateStr, visitDateStr);
+    if (diffDays <= 0) {
+        const err = new Error('ไม่สามารถจองวันที่ผ่านมาแล้วหรือวันเดียวกันได้ กรุณาจองล่วงหน้าอย่างน้อย 1 วัน');
+        err.statusCode = 400;
+        throw err;
+    }
+
+    if (now.totalMinutes >= 12 * 60 && diffDays < 2) {
+        const err = new Error('เนื่องจากเลยเวลา 12.00 น. แล้ว ไม่สามารถจองใช้สิทธิ์ในวันถัดไปได้ กรุณาเลือกจองตั้งแต่วันมะรืนเป็นต้นไป');
+        err.statusCode = 400;
+        throw err;
+    }
+
+    if (diffDays > 30) {
+        const err = new Error('สามารถจองล่วงหน้าได้ไม่เกิน 30 วัน นับจากวันที่ทำรายการจอง');
+        err.statusCode = 400;
+        throw err;
+    }
+
+    return {
+        settings,
+        now,
+        visitDateStr,
+        monthKey: visitDateStr.slice(0, 7),
+        diffDays,
+        storageVisitDate: toBangkokStorageDate(visitDateStr)
+    };
+}
+
+async function computeMonthlyFreeUsage(username, excludeBookingId = null) {
+    const query = {
+        username,
+        status: { $in: ['Pending_Head', 'Pending_HR', 'Approved'] }
+    };
+    if (excludeBookingId) {
+        query._id = { $ne: excludeBookingId };
+    }
+    const activeBookings = await WaterparkBooking.find(query).lean();
+    const freeUsedByMonth = {};
+    for (const b of activeBookings) {
+        const mKey = getBangkokMonthKey(b.visitDate);
+        if (!mKey) continue;
+        let count = 0;
+        if (typeof b.totalFreeGuestsUsed === 'number') {
+            count = b.totalFreeGuestsUsed;
+        } else if (Array.isArray(b.guests)) {
+            count = b.guests.filter(g => g.ticketType === 'FREE').length;
+        }
+        freeUsedByMonth[mKey] = (freeUsedByMonth[mKey] || 0) + count;
+    }
+    return freeUsedByMonth;
+}
+
+async function resolveBookingApprovers(tier, username, department) {
+    let headUsers = [];
+    let initialStatus = 'Pending_HR';
+    let headUsername = '';
+    let isExecutiveApproval = false;
+    let isT5Approval = false;
+
+    if (tier === 'Tier5_VIP') {
+        isT5Approval = true;
+        initialStatus = 'Pending_Head';
+        headUsers = await User.find({
+            isT5Approver: true,
+            username: { $ne: username },
+            status: { $ne: 'inactive' }
+        });
+        headUsername = headUsers.map(hu => hu.username).join(',');
+    } else if (tier === 'Tier2_Manager' || tier === 'Tier3_Director') {
+        isExecutiveApproval = true;
+        initialStatus = 'Pending_Head';
+        headUsers = await User.find({
+            isExecutiveApprover: true,
+            username: { $ne: username },
+            status: { $ne: 'inactive' }
+        });
+        headUsername = headUsers.map(hu => hu.username).join(',');
+    } else {
+        headUsers = await User.find({
+            department,
+            isHeadApprover: true,
+            username: { $ne: username },
+            status: { $ne: 'inactive' }
+        });
+        const list = headUsers.map(hu => hu.username);
+        if (list.length > 0) {
+            initialStatus = 'Pending_Head';
+            headUsername = list.join(',');
+        }
+    }
+
+    return { headUsers, initialStatus, headUsername, isExecutiveApproval, isT5Approval };
+}
+
+async function verifyWaterparkApprovalActor(booking, actorUsername) {
+    const actorUser = await User.findOne({ username: actorUsername }).lean();
+    if (booking.isT5Approval) {
+        if (!actorUser || !actorUser.isT5Approver) {
+            return { ok: false, status: 403, message: 'รายการระดับ T5 ดำเนินการได้เฉพาะผู้อนุมัติระดับ T5 (พี่กอย) เท่านั้น' };
+        }
+        if (actorUser.username === booking.username) {
+            return { ok: false, status: 403, message: 'ไม่สามารถดำเนินการคำขอของตนเองได้' };
+        }
+        return { ok: true, actorUser };
+    }
+    if (booking.isExecutiveApproval) {
+        if (!actorUser || !actorUser.isExecutiveApprover) {
+            return { ok: false, status: 403, message: 'รายการระดับ T3/T4 ดำเนินการได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น' };
+        }
+        if (actorUser.username === booking.username) {
+            return { ok: false, status: 403, message: 'ไม่สามารถดำเนินการคำขอของตนเองได้' };
+        }
+        return { ok: true, actorUser };
+    }
+    if (booking.status === 'Pending_Head') {
+        const assignedHeads = (booking.headApprover || '').split(',').map(x => x.trim()).filter(Boolean);
+        const isAssignedHead = assignedHeads.includes(actorUsername);
+        let isDeptHead = false;
+        if (!isAssignedHead && actorUser) {
+            const reqUser = await User.findOne({ username: booking.username }).lean();
+            if (reqUser && actorUser.isHeadApprover && actorUser.department === reqUser.department && actorUser.username !== booking.username) {
+                isDeptHead = true;
+            }
+        }
+        if (!isAssignedHead && !isDeptHead) {
+            return { ok: false, status: 403, message: 'ต้องรอหัวหน้าแผนกอนุมัติก่อน HR/Admin จึงจะดำเนินการได้' };
+        }
+    }
+    return { ok: true, actorUser };
+}
 
 // 💡 1. ฟังก์ชันช่วยสร้างและแปลงหน้าตาอีเมลเป็น Raw Data (เพื่อให้ API ของ Google อ่านเข้าใจ)
 const getRawMessage = async (mailOptions) => {
@@ -155,18 +324,19 @@ router.get('/email-action', async (req, res) => {
             return res.send(renderHtml('⚠️ ทำรายการไปแล้ว', 'รายการนี้ได้รับการตรวจสอบไปเรียบร้อยแล้ว ไม่สามารถทำซ้ำได้', '#f59e0b'));
         }
 
-        if (booking.isExecutiveApproval) {
-            const execActor = await User.findOne({ username: headUser }).lean();
-            if (!execActor || !execActor.isExecutiveApprover || execActor.username === booking.username) {
-                return res.send(renderHtml('⛔ ไม่มีสิทธิ์อนุมัติ', 'รายการของ Manager/Director สามารถดำเนินการได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น', '#ef4444'));
-            }
+        const perm = await verifyWaterparkApprovalActor(booking, headUser);
+        if (!perm.ok) {
+            return res.send(renderHtml('⛔ ไม่มีสิทธิ์อนุมัติ', perm.message, '#ef4444'));
         }
 
         if (action === 'APPROVE') {
-            if (booking.isExecutiveApproval) {
+            if (booking.isT5Approval || booking.isExecutiveApproval) {
                 booking.status = 'Approved';
                 booking.hrApprover = headUser;
-                booking.approvalHistory.push({ action: 'HR_APPROVED', actor: headUser, note: 'ผู้บริหารอนุมัติผ่าน Email (อนุมัติสมบูรณ์ทันที)' });
+                const emailNote = booking.isT5Approval
+                    ? 'ผู้อนุมัติระดับ T5 (พี่กอย) อนุมัติผ่าน Email (อนุมัติสมบูรณ์ทันที)'
+                    : 'ผู้บริหารอนุมัติผ่าน Email (อนุมัติสมบูรณ์ทันที)';
+                booking.approvalHistory.push({ action: 'HR_APPROVED', actor: headUser, note: emailNote });
                 await booking.save();
                 return res.send(renderHtml('✅ อนุมัติสมบูรณ์!', `คุณได้อนุมัติคำขอของ <b>${booking.username}</b> เรียบร้อยแล้ว<br>รายการได้รับอนุมัติสมบูรณ์ทันที (ไม่ต้องรอ HR อนุมัติซ้ำ)`, '#10b981'));
             }
@@ -195,29 +365,25 @@ router.get('/dashboard/:username', async (req, res) => {
 
         const tier = user.positionLevel || 'Tier1_Staff';
         const maxFree = tierMaxFree[tier] || 0;
-        const now = new Date();
-        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-        const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+        const [settings, freeUsedByMonth] = await Promise.all([
+            getOrCreateSystemSettings(),
+            computeMonthlyFreeUsage(user.username)
+        ]);
 
-        const bookingsThisMonth = await WaterparkBooking.find({ 
-            username: user.username, 
-            visitDate: { $gte: startOfMonth, $lte: endOfMonth },
-            status: { $in: ['Pending_Head', 'Pending_HR', 'Approved'] } 
-        });
+        const now = getBangkokParts();
+        const withinHours = !settings.bookingHoursEnabled ||
+            isWithinTimeRange(now.totalMinutes, settings.bookingOpenTime, settings.bookingCloseTime);
+        const minDaysAhead = now.totalMinutes < 12 * 60 ? 1 : 2;
+        const minVisitDate = addDaysToDateStr(now.dateStr, minDaysAhead);
+        const maxVisitDate = addDaysToDateStr(now.dateStr, 30);
 
-        let freeUsed = 0;
-        bookingsThisMonth.forEach(b => {
-            let count = 0;
-            if (typeof b.totalFreeGuestsUsed === 'number') {
-                count = b.totalFreeGuestsUsed;
-            } else if (b.guests && Array.isArray(b.guests)) {
-                count = b.guests.filter(g => g.ticketType === 'FREE').length;
-            }
-            freeUsed += count;
-        });
+        const targetMonthKey = req.query.visitDate
+            ? (getBangkokMonthKey(req.query.visitDate) || now.monthKey)
+            : (getBangkokMonthKey(minVisitDate) || now.monthKey);
 
-        const freeRemaining = Math.max(0, maxFree - freeUsed);
-        const isFreeQuotaLocked = freeRemaining <= 0;
+        const freeUsed = freeUsedByMonth[targetMonthKey] || 0;
+        const freeRemaining = maxFree === 999999 ? 999999 : Math.max(0, maxFree - freeUsed);
+        const isFreeQuotaLocked = maxFree !== 999999 && freeRemaining <= 0;
 
         let relatives = [];
         if (tier === 'Tier1_Staff') {
@@ -227,12 +393,29 @@ router.get('/dashboard/:username', async (req, res) => {
         const allBookings = await WaterparkBooking.find({ username: user.username }).sort({ createdAt: -1 });
 
         res.json({
-            tier, maxFree, freeUsed,
+            tier,
+            maxFree,
+            freeUsed,
             freeRemaining,
+            freeUsedByMonth,
+            targetMonthKey,
             isFreeQuotaLocked,
             relatives,
             regUnlocked: user.waterparkRegUnlocked,
-            allBookings
+            allBookings,
+            bookingRules: {
+                wpBookingEnabled: settings.wpBookingEnabled !== false,
+                wpHistoryEnabled: settings.wpHistoryEnabled !== false,
+                bookingHoursEnabled: settings.bookingHoursEnabled !== false,
+                bookingOpenTime: settings.bookingOpenTime || '08:00',
+                bookingCloseTime: settings.bookingCloseTime || '17:00',
+                isWithinBookingHours: withinHours,
+                isBeforeNoon: now.totalMinutes < 12 * 60,
+                serverDateStr: now.dateStr,
+                serverTimeStr: now.timeStr,
+                minVisitDate,
+                maxVisitDate
+            }
         });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -273,15 +456,15 @@ router.delete('/relatives/:id', async (req, res) => {
 router.post('/book', async (req, res) => {
     try {
         const { username, visitDate, isEmployeeEntering, guests, urgentReason } = req.body;
-        
-        const today = new Date();
-        today.setHours(0,0,0,0);
-        const visit = new Date(visitDate);
-        visit.setHours(0,0,0,0);
-        
-        if (visit < today) return res.status(400).json({ error: 'ไม่สามารถทำรายการจองย้อนหลังได้' });
 
-        const diffDays = Math.floor((visit - today) / (1000 * 60 * 60 * 24));
+        let ruleCheck;
+        try {
+            ruleCheck = await validateBookingRulesAndSettings(visitDate);
+        } catch (ruleErr) {
+            return res.status(ruleErr.statusCode || 400).json({ error: ruleErr.message });
+        }
+
+        const { diffDays, monthKey, storageVisitDate } = ruleCheck;
         let isUrgent = false;
         if (diffDays < 3) {
             isUrgent = true;
@@ -296,28 +479,10 @@ router.post('/book', async (req, res) => {
         const tier = user.positionLevel || 'Tier1_Staff';
         const maxFree = tierMaxFree[tier] || 0;
 
-        const startOfMonth = new Date(visit.getFullYear(), visit.getMonth(), 1);
-        const endOfMonth = new Date(visit.getFullYear(), visit.getMonth() + 1, 0, 23, 59, 59);
+        const freeUsedByMonth = await computeMonthlyFreeUsage(username);
+        const freeUsedThisMonth = freeUsedByMonth[monthKey] || 0;
+        let freeSpotsLeft = maxFree === 999999 ? 999999 : Math.max(0, maxFree - freeUsedThisMonth);
 
-        const bookingsThisMonth = await WaterparkBooking.find({ 
-            username, 
-            visitDate: { $gte: startOfMonth, $lte: endOfMonth },
-            status: { $in: ['Pending_Head', 'Pending_HR', 'Approved'] } 
-        });
-
-        let freeUsedThisMonth = 0;
-        bookingsThisMonth.forEach(b => {
-            let count = 0;
-            if (typeof b.totalFreeGuestsUsed === 'number') {
-                count = b.totalFreeGuestsUsed;
-            } else if (b.guests && Array.isArray(b.guests)) {
-                count = b.guests.filter(g => g.ticketType === 'FREE').length;
-            }
-            freeUsedThisMonth += count;
-        });
-        
-        let freeSpotsLeft = Math.max(0, maxFree - freeUsedThisMonth);
-        
         let processedGuests = [];
         let totalFreeGuestsUsed = 0;
         let totalDiscountGuestsUsed = 0;
@@ -326,7 +491,7 @@ router.post('/book', async (req, res) => {
             let ticketType = '50_DISCOUNT';
             if (!guest.forceDiscount && freeSpotsLeft > 0) {
                 ticketType = 'FREE';
-                freeSpotsLeft--;
+                if (freeSpotsLeft !== 999999) freeSpotsLeft--;
                 totalFreeGuestsUsed++;
             } else {
                 totalDiscountGuestsUsed++;
@@ -334,57 +499,41 @@ router.post('/book', async (req, res) => {
 
             processedGuests.push({
                 fullName: guest.fullName,
-                idCardNumber: guest.idCardNumber || '', 
-                idCardExpiry: guest.idCardExpiry || null, 
+                idCardNumber: guest.idCardNumber || '',
+                idCardExpiry: guest.idCardExpiry || null,
                 idCardImageUrl: guest.idCardImageUrl,
                 ticketType
             });
         }
 
-        const isExecTier = (tier === 'Tier2_Manager' || tier === 'Tier3_Director');
-        let headUsers = [];
-        let initialStatus = 'Pending_HR';
-        let headUsername = '';
-        let isExecutiveApproval = false;
+        const {
+            headUsers,
+            initialStatus,
+            headUsername,
+            isExecutiveApproval,
+            isT5Approval
+        } = await resolveBookingApprovers(tier, username, user.department);
 
-        if (isExecTier) {
-            isExecutiveApproval = true;
-            initialStatus = 'Pending_Head';
-            headUsers = await User.find({
-                isExecutiveApprover: true,
-                username: { $ne: username },
-                status: { $ne: 'inactive' }
-            });
-            headUsername = headUsers.map(hu => hu.username).join(',');
-        } else {
-            headUsers = await User.find({
-                department: user.department,
-                isHeadApprover: true,
-                username: { $ne: username },
-                status: { $ne: 'inactive' }
-            });
-            const headApproversList = headUsers.map(hu => hu.username);
-            if (headApproversList.length > 0) {
-                initialStatus = 'Pending_Head';
-                headUsername = headApproversList.join(',');
-            }
-        }
+        const createdNote = isT5Approval
+            ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (รออนุมัติจากพี่กอย - T5)'
+            : isExecutiveApproval
+                ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (รอผู้บริหารอนุมัติ)'
+                : 'พนักงานส่งคำขอจองสิทธิ์เข้าสวนน้ำ';
 
         const bookingId = 'WP-' + Math.random().toString(36).substr(2, 8).toUpperCase();
         const booking = new WaterparkBooking({
             bookingId, username, employeeName: user.name, department: user.department || '-',
-            visitDate, isEmployeeEntering, guests: processedGuests,
+            visitDate: storageVisitDate, isEmployeeEntering, guests: processedGuests,
             totalFreeGuestsUsed, totalDiscountGuestsUsed,
-            isUrgent, urgentReason, 
+            isUrgent, urgentReason,
             status: initialStatus,
             headApprover: headUsername,
             isExecutiveApproval,
+            isT5Approval,
             approvalHistory: [{
                 action: 'CREATED',
                 actor: username,
-                note: isExecutiveApproval
-                    ? (initialStatus === 'Pending_Head' ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (รอผู้บริหารอนุมัติ)' : 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (ส่งตรง HR/Admin อนุมัติ)')
-                    : 'พนักงานส่งคำขอจองสิทธิ์เข้าสวนน้ำ'
+                note: createdNote
             }]
         });
 
@@ -416,7 +565,7 @@ router.post('/book', async (req, res) => {
                                         ${processedGuests.map(g => `
                                             <tr>
                                                 <td style="padding: 10px; border: 1px solid #cbd5e1; font-size: 14px;">${g.fullName}</td>
-                                                <td style="padding: 10px; border: 1px solid #cbd5e1; font-size: 14px; text-align: center; font-weight: bold; color: ${g.ticketType === 'FREE' ? '#059669' : '#d97706'};">${g.ticketType === 'FREE' ? 'ฟรี' : 'ลด 50%'}</td>
+                                                <td style="padding: 10px; border: 1px solid #cbd5e1; font-size: 14px; text-align: center; font-weight: bold; color: ${g.ticketType === 'FREE' ? '#059669' : '#d97706'};">${g.ticketType === 'FREE' ? 'ฟรี' : 'สิทธิ์ 50%'}</td>
                                             </tr>
                                         `).join('')}
                                     </tbody>
@@ -442,7 +591,7 @@ router.post('/book', async (req, res) => {
                             const mailOptions = {
                                 from: `"Uniform & Waterpark System" <${process.env.EMAIL_USER}>`,
                                 to: targetEmail,
-                                subject: `${isExecutiveApproval ? '[รออนุมัติ - ระดับผู้บริหาร]' : '[รออนุมัติ]'} คำขอเข้าสวนน้ำจาก ${user.name} (${bookingId})`,
+                                subject: `${isT5Approval ? '[รออนุมัติ - ระดับ T5]' : isExecutiveApproval ? '[รออนุมัติ - ระดับผู้บริหาร]' : '[รออนุมัติ]'} คำขอเข้าสวนน้ำจาก ${user.name} (${bookingId})`,
                                 html: `
                                     <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
                                         <div style="background-color: #1e40af; color: white; padding: 20px; text-align: center;">
@@ -455,7 +604,7 @@ router.post('/book', async (req, res) => {
                                                 <li><b>ผู้ขอสิทธิ์:</b> ${user.name}</li>
                                                 <li><b>วันที่เข้าใช้บริการ:</b> ${visitStr} ${isUrgent ? '<b><span style="color:red;">(จองด่วน!)</span></b>' : ''}</li>
                                                 ${isUrgent ? `<li><b>เหตุผลจองด่วน:</b> <span style="color:red;">${urgentReason}</span></li>` : ''}
-                                                <li><b>จำนวนผู้ติดตาม:</b> ${processedGuests.length} คน (ฟรี ${totalFreeGuestsUsed}, ลด 50% ${totalDiscountGuestsUsed})</li>
+                                                <li><b>จำนวนผู้ติดตาม:</b> ${processedGuests.length} คน (ฟรี ${totalFreeGuestsUsed}, สิทธิ์ 50% ${totalDiscountGuestsUsed})</li>
                                             </ul>
                                             
                                             <h3 style="margin-top: 25px; margin-bottom: 5px; color: #1e40af; border-left: 4px solid #1e40af; padding-left: 8px;">รายชื่อผู้ติดตาม</h3>
@@ -502,19 +651,19 @@ router.post('/book', async (req, res) => {
 router.put('/book/:id', async (req, res) => {
     try {
         const { username, visitDate, isEmployeeEntering, guests, urgentReason } = req.body;
-        
+
         const booking = await WaterparkBooking.findById(req.params.id);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
         if (booking.status !== 'Returned') return res.status(400).json({ error: 'คำขอนี้ไม่ได้อยู่ในสถานะที่แก้ไขได้' });
 
-        const today = new Date();
-        today.setHours(0,0,0,0);
-        const visit = new Date(visitDate);
-        visit.setHours(0,0,0,0);
-        
-        if (visit < today) return res.status(400).json({ error: 'ไม่สามารถทำรายการจองย้อนหลังได้' });
+        let ruleCheck;
+        try {
+            ruleCheck = await validateBookingRulesAndSettings(visitDate);
+        } catch (ruleErr) {
+            return res.status(ruleErr.statusCode || 400).json({ error: ruleErr.message });
+        }
 
-        const diffDays = Math.floor((visit - today) / (1000 * 60 * 60 * 24));
+        const { diffDays, monthKey, storageVisitDate } = ruleCheck;
         let isUrgent = false;
         if (diffDays < 3) {
             isUrgent = true;
@@ -529,29 +678,10 @@ router.put('/book/:id', async (req, res) => {
         const tier = user.positionLevel || 'Tier1_Staff';
         const maxFree = tierMaxFree[tier] || 0;
 
-        const startOfMonth = new Date(visit.getFullYear(), visit.getMonth(), 1);
-        const endOfMonth = new Date(visit.getFullYear(), visit.getMonth() + 1, 0, 23, 59, 59);
+        const freeUsedByMonth = await computeMonthlyFreeUsage(username, booking._id);
+        const freeUsedThisMonth = freeUsedByMonth[monthKey] || 0;
+        let freeSpotsLeft = maxFree === 999999 ? 999999 : Math.max(0, maxFree - freeUsedThisMonth);
 
-        const bookingsThisMonth = await WaterparkBooking.find({ 
-            username, 
-            _id: { $ne: booking._id }, 
-            visitDate: { $gte: startOfMonth, $lte: endOfMonth },
-            status: { $in: ['Pending_Head', 'Pending_HR', 'Approved'] } 
-        });
-
-        let freeUsedThisMonth = 0;
-        bookingsThisMonth.forEach(b => {
-            let count = 0;
-            if (typeof b.totalFreeGuestsUsed === 'number') {
-                count = b.totalFreeGuestsUsed;
-            } else if (b.guests && Array.isArray(b.guests)) {
-                count = b.guests.filter(g => g.ticketType === 'FREE').length;
-            }
-            freeUsedThisMonth += count;
-        });
-        
-        let freeSpotsLeft = Math.max(0, maxFree - freeUsedThisMonth);
-        
         let processedGuests = [];
         let totalFreeGuestsUsed = 0;
         let totalDiscountGuestsUsed = 0;
@@ -560,7 +690,7 @@ router.put('/book/:id', async (req, res) => {
             let ticketType = '50_DISCOUNT';
             if (!guest.forceDiscount && freeSpotsLeft > 0) {
                 ticketType = 'FREE';
-                freeSpotsLeft--;
+                if (freeSpotsLeft !== 999999) freeSpotsLeft--;
                 totalFreeGuestsUsed++;
             } else {
                 totalDiscountGuestsUsed++;
@@ -568,43 +698,22 @@ router.put('/book/:id', async (req, res) => {
 
             processedGuests.push({
                 fullName: guest.fullName,
-                idCardNumber: guest.idCardNumber || '', 
-                idCardExpiry: guest.idCardExpiry || null, 
+                idCardNumber: guest.idCardNumber || '',
+                idCardExpiry: guest.idCardExpiry || null,
                 idCardImageUrl: guest.idCardImageUrl,
                 ticketType
             });
         }
 
-        const isExecTier = (tier === 'Tier2_Manager' || tier === 'Tier3_Director');
-        let headUsers = [];
-        let initialStatus = 'Pending_HR';
-        let headUsername = '';
-        let isExecutiveApproval = false;
+        const {
+            headUsers,
+            initialStatus,
+            headUsername,
+            isExecutiveApproval,
+            isT5Approval
+        } = await resolveBookingApprovers(tier, username, user.department);
 
-        if (isExecTier) {
-            isExecutiveApproval = true;
-            initialStatus = 'Pending_Head';
-            headUsers = await User.find({
-                isExecutiveApprover: true,
-                username: { $ne: username },
-                status: { $ne: 'inactive' }
-            });
-            headUsername = headUsers.map(hu => hu.username).join(',');
-        } else {
-            headUsers = await User.find({
-                department: user.department,
-                isHeadApprover: true,
-                username: { $ne: username },
-                status: { $ne: 'inactive' }
-            });
-            const headApproversList = headUsers.map(hu => hu.username);
-            if (headApproversList.length > 0) {
-                initialStatus = 'Pending_Head';
-                headUsername = headApproversList.join(',');
-            }
-        }
-
-        booking.visitDate = visitDate;
+        booking.visitDate = storageVisitDate;
         booking.isEmployeeEntering = isEmployeeEntering;
         booking.guests = processedGuests;
         booking.totalFreeGuestsUsed = totalFreeGuestsUsed;
@@ -614,14 +723,19 @@ router.put('/book/:id', async (req, res) => {
         booking.status = initialStatus;
         booking.headApprover = headUsername;
         booking.isExecutiveApproval = isExecutiveApproval;
+        booking.isT5Approval = isT5Approval;
         booking.rejectReason = '';
+
+        const updatedNote = isT5Approval
+            ? 'แก้ไขคำขอและส่งใหม่ (รออนุมัติจากพี่กอย - T5)'
+            : isExecutiveApproval
+                ? 'แก้ไขคำขอและส่งใหม่ (รอผู้บริหารอนุมัติ)'
+                : 'พนักงานแก้ไขคำขอและส่งใหม่';
 
         booking.approvalHistory.push({
             action: 'CREATED',
             actor: username,
-            note: isExecutiveApproval
-                ? (initialStatus === 'Pending_Head' ? 'แก้ไขคำขอและส่งใหม่ (รอผู้บริหารอนุมัติ)' : 'แก้ไขคำขอและส่งใหม่ (ส่งตรง HR/Admin อนุมัติ)')
-                : 'พนักงานแก้ไขคำขอและส่งใหม่'
+            note: updatedNote
         });
 
         await booking.save();
@@ -650,7 +764,7 @@ router.put('/book/:id', async (req, res) => {
                                         ${processedGuests.map(g => `
                                             <tr>
                                                 <td style="padding: 10px; border: 1px solid #cbd5e1; font-size: 14px;">${g.fullName}</td>
-                                                <td style="padding: 10px; border: 1px solid #cbd5e1; font-size: 14px; text-align: center; font-weight: bold; color: ${g.ticketType === 'FREE' ? '#059669' : '#d97706'};">${g.ticketType === 'FREE' ? 'ฟรี' : 'ลด 50%'}</td>
+                                                <td style="padding: 10px; border: 1px solid #cbd5e1; font-size: 14px; text-align: center; font-weight: bold; color: ${g.ticketType === 'FREE' ? '#059669' : '#d97706'};">${g.ticketType === 'FREE' ? 'ฟรี' : 'สิทธิ์ 50%'}</td>
                                             </tr>
                                         `).join('')}
                                     </tbody>
@@ -676,7 +790,7 @@ router.put('/book/:id', async (req, res) => {
                             const mailOptions = {
                                 from: `"Uniform & Waterpark System" <${process.env.EMAIL_USER}>`,
                                 to: targetEmail,
-                                subject: `${isExecutiveApproval ? '[รออนุมัติ - ระดับผู้บริหาร]' : '[รออนุมัติ]'} คำขอเข้าสวนน้ำ(ส่งใหม่) จาก ${user.name} (${booking.bookingId})`,
+                                subject: `${isT5Approval ? '[รออนุมัติ - ระดับ T5]' : isExecutiveApproval ? '[รออนุมัติ - ระดับผู้บริหาร]' : '[รออนุมัติ]'} คำขอเข้าสวนน้ำ(ส่งใหม่) จาก ${user.name} (${booking.bookingId})`,
                                 html: `
                                     <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
                                         <div style="background-color: #1e40af; color: white; padding: 20px; text-align: center;">
@@ -689,7 +803,7 @@ router.put('/book/:id', async (req, res) => {
                                                 <li><b>ผู้ขอสิทธิ์:</b> ${user.name}</li>
                                                 <li><b>วันที่เข้าใช้บริการ:</b> ${visitStr} ${isUrgent ? '<b><span style="color:red;">(จองด่วน!)</span></b>' : ''}</li>
                                                 ${isUrgent ? `<li><b>เหตุจองด่วน:</b> <span style="color:red;">${urgentReason}</span></li>` : ''}
-                                                <li><b>จำนวนผู้ติดตาม:</b> ${processedGuests.length} คน (ฟรี ${totalFreeGuestsUsed}, ลด 50% ${totalDiscountGuestsUsed})</li>
+                                                <li><b>จำนวนผู้ติดตาม:</b> ${processedGuests.length} คน (ฟรี ${totalFreeGuestsUsed}, สิทธิ์ 50% ${totalDiscountGuestsUsed})</li>
                                             </ul>
                                             
                                             <h3 style="margin-top: 25px; margin-bottom: 5px; color: #1e40af; border-left: 4px solid #1e40af; padding-left: 8px;">รายชื่อผู้ติดตามใหม่</h3>
@@ -735,9 +849,9 @@ router.put('/book/:id', async (req, res) => {
 
 router.post('/admin/affiliate-book', async (req, res) => {
     try {
-        const { affiliateName, affiliateCompany, visitDate, guests, adminUser } = req.body;
-        
-        const visit = new Date(visitDate);
+        const { affiliateName, affiliateCompany, affiliateIdCard, visitDate, guests, adminUser } = req.body;
+        const visitDateStr = parseBangkokDateStr(visitDate);
+        const visit = visitDateStr ? toBangkokStorageDate(visitDateStr) : new Date(visitDate);
         visit.setHours(0,0,0,0);
         
         let processedGuests = [];
@@ -758,7 +872,8 @@ router.post('/admin/affiliate-book', async (req, res) => {
             bookingType: 'AFFILIATE', 
             affiliateName,
             affiliateCompany,
-            visitDate, 
+            affiliateIdCard: (affiliateIdCard || '').trim(),
+            visitDate: visit, 
             isEmployeeEntering: true, 
             guests: processedGuests,
             totalFreeGuestsUsed: 0,
@@ -808,6 +923,9 @@ router.get('/approvals/pending', async (req, res) => {
             if (actorDoc && actorDoc.isExecutiveApprover) {
                 orConds.push({ status: 'Pending_Head', isExecutiveApproval: true, username: { $ne: username } });
             }
+            if (actorDoc && actorDoc.isT5Approver) {
+                orConds.push({ status: 'Pending_Head', isT5Approval: true, username: { $ne: username } });
+            }
             query.$or = orConds;
         }
 
@@ -849,30 +967,9 @@ router.post('/approvals/action', async (req, res) => {
         const booking = await WaterparkBooking.findById(bookingId);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
 
-        if (booking.isExecutiveApproval) {
-            const actorUser = await User.findOne({ username: adminUser }).lean();
-            if (!actorUser || !actorUser.isExecutiveApprover) {
-                return res.status(403).json({ error: 'รายการของ Manager/Director อนุมัติได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น' });
-            }
-            if (actorUser.username === booking.username) {
-                return res.status(403).json({ error: 'ไม่สามารถอนุมัติคำขอของตนเองได้' });
-            }
-        } else if (booking.status === 'Pending_Head') {
-            const assignedHeads = (booking.headApprover || '').split(',').map(s => s.trim()).filter(Boolean);
-            const isAssignedHead = assignedHeads.includes(adminUser);
-            let isDeptHead = false;
-            if (!isAssignedHead) {
-                const [actorUser, reqUser] = await Promise.all([
-                    User.findOne({ username: adminUser }).lean(),
-                    User.findOne({ username: booking.username }).lean()
-                ]);
-                if (actorUser && reqUser && actorUser.isHeadApprover && actorUser.department === reqUser.department && actorUser.username !== booking.username) {
-                    isDeptHead = true;
-                }
-            }
-            if (!isAssignedHead && !isDeptHead) {
-                return res.status(403).json({ error: 'ต้องรอหัวหน้าแผนกอนุมัติก่อน HR/Admin จึงจะสามารถอนุมัติได้' });
-            }
+        const perm = await verifyWaterparkApprovalActor(booking, adminUser);
+        if (!perm.ok) {
+            return res.status(perm.status).json({ error: perm.message });
         }
 
         if (action === 'REJECT') {
@@ -905,12 +1002,14 @@ router.post('/approvals/action', async (req, res) => {
                 return res.status(400).json({ error: 'ไม่อนุมัติ: มีผู้ติดตามที่บัตรประชาชนหมดอายุ กรุณาคลิก "ให้แก้ไขใหม่" แทน' });
             }
 
-            if (role === 'admin' || booking.isExecutiveApproval) {
+            if (role === 'admin' || booking.isExecutiveApproval || booking.isT5Approval) {
                 booking.status = 'Approved';
                 booking.hrApprover = adminUser;
-                const approveNote = booking.isExecutiveApproval
-                    ? 'ผู้บริหารอนุมัติสมบูรณ์ทันที'
-                    : 'แอดมิน/บุคคล อนุมัติขั้นสุดท้าย';
+                const approveNote = booking.isT5Approval
+                    ? 'ผู้อนุมัติระดับ T5 (พี่กอย) อนุมัติสมบูรณ์ทันที'
+                    : booking.isExecutiveApproval
+                        ? 'ผู้บริหารอนุมัติสมบูรณ์ทันที'
+                        : 'แอดมิน/บุคคล อนุมัติขั้นสุดท้าย';
                 booking.approvalHistory.push({ action: 'HR_APPROVED', actor: adminUser, note: approveNote });
             } else {
                 booking.status = 'Pending_HR';
@@ -929,30 +1028,9 @@ router.post('/approvals/return', async (req, res) => {
         const booking = await WaterparkBooking.findById(bookingId);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
 
-        if (booking.isExecutiveApproval) {
-            const actorUser = await User.findOne({ username: adminUser }).lean();
-            if (!actorUser || !actorUser.isExecutiveApprover) {
-                return res.status(403).json({ error: 'รายการของ Manager/Director จัดการได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น' });
-            }
-            if (actorUser.username === booking.username) {
-                return res.status(403).json({ error: 'ไม่สามารถจัดการคำขอของตนเองได้' });
-            }
-        } else if (booking.status === 'Pending_Head') {
-            const assignedHeads = (booking.headApprover || '').split(',').map(s => s.trim()).filter(Boolean);
-            const isAssignedHead = assignedHeads.includes(adminUser);
-            let isDeptHead = false;
-            if (!isAssignedHead) {
-                const [actorUser, reqUser] = await Promise.all([
-                    User.findOne({ username: adminUser }).lean(),
-                    User.findOne({ username: booking.username }).lean()
-                ]);
-                if (actorUser && reqUser && actorUser.isHeadApprover && actorUser.department === reqUser.department && actorUser.username !== booking.username) {
-                    isDeptHead = true;
-                }
-            }
-            if (!isAssignedHead && !isDeptHead) {
-                return res.status(403).json({ error: 'ต้องรอหัวหน้าแผนกพิจารณาก่อน HR/Admin จึงจะดำเนินการได้' });
-            }
+        const perm = await verifyWaterparkApprovalActor(booking, adminUser);
+        if (!perm.ok) {
+            return res.status(perm.status).json({ error: perm.message });
         }
 
         booking.status = 'Returned';
@@ -1061,7 +1139,7 @@ router.get('/reports/by-date', async (req, res) => {
                 guestList.push({
                     name: g.fullName,
                     idCard: idCard,
-                    type: g.ticketType === 'FREE' ? 'ฟรี' : 'ลด 50%'
+                    type: g.ticketType === 'FREE' ? 'ฟรี' : 'สิทธิ์ 50%'
                 });
             }
 
@@ -1072,7 +1150,8 @@ router.get('/reports/by-date', async (req, res) => {
                 employeeName: empName,
                 isEmployeeEntering: b.isEmployeeEntering,
                 guests: guestList,
-                bookingType: b.bookingType || 'NORMAL'
+                bookingType: b.bookingType || 'NORMAL',
+                affiliateIdCard: b.affiliateIdCard || ''
             });
         }
 
@@ -1411,7 +1490,7 @@ cron.schedule('0 8 * * *', async () => {
                     
                     doc.fillColor('#000000').text(`${booking.employeeName} ${empLabel}`, 195, currentY + 6, { width: 135 });
                     doc.fillColor('#2563eb').text(`เข้าฟรี`, 340, currentY + 6, { width: 80, align: 'center' });
-                    doc.fillColor('#000000').text(`-`, 420, currentY + 6, { width: 115, align: 'center' });
+                    doc.fillColor('#000000').text(booking.affiliateIdCard || `-`, 420, currentY + 6, { width: 115, align: 'center' });
                     
                     drawDottedLine(545, currentY + 18, 640);
                     drawDottedLine(660, currentY + 18, 800);
@@ -1434,7 +1513,7 @@ cron.schedule('0 8 * * *', async () => {
                         if (rel && rel.idCardNumber) idCard = rel.idCardNumber;
                     }
                     
-                    const tType = guest.ticketType === 'FREE' ? 'ฟรี' : 'ลด 50%';
+                    const tType = guest.ticketType === 'FREE' ? 'ฟรี' : 'สิทธิ์ 50%';
                     const typeColor = guest.ticketType === 'FREE' ? '#059669' : '#d97706';
 
                     doc.fillColor('#000000').text(guest.fullName, 195, currentY + 6, { width: 135 });

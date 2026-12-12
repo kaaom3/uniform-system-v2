@@ -16,12 +16,21 @@ const AppState = {
     userApprovedItems: []
 };
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     const storedUser = sessionStorage.getItem('currentUser');
     if (!storedUser) {
         window.location.href = 'index.html';
         return;
     }
+    try {
+        const settings = await apiCall('/api/settings');
+        if (!settings.uniformMenuEnabled) {
+            alert('เมนูเบิก-คืนยูนิฟอร์มปิดให้บริการชั่วคราว');
+            window.location.href = 'index.html';
+            return;
+        }
+    } catch (e) {}
+
     AppState.currentUser = JSON.parse(storedUser);
     
     document.getElementById('user-name').textContent = AppState.currentUser.name;

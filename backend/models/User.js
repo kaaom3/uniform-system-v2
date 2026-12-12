@@ -13,16 +13,18 @@ const userSchema = new mongoose.Schema({
     lineUserId: { type: String, default: '' },
     
     
-    // ระดับสิทธิ์สวนน้ำ
+    // ระดับสิทธิ์สวนน้ำ (T1=Staff/Sup, T2=Asst, T3=Manager, T4=Director, T5=พิเศษอนุมัติโดยพี่กอย)
     positionLevel: { 
         type: String, 
-        enum: ['Tier1_Staff', 'Tier2_Asst', 'Tier2_Manager', 'Tier3_Director'], 
+        enum: ['Tier1_Staff', 'Tier2_Asst', 'Tier2_Manager', 'Tier3_Director', 'Tier5_VIP'], 
         default: 'Tier1_Staff' 
     },
     // สิทธิ์การเป็นหัวหน้าผู้อนุมัติประจำแผนก (สวนน้ำ)
     isHeadApprover: { type: Boolean, default: false },
-    // สิทธิ์ผู้อนุมัติพิเศษสำหรับ Manager และ Director (อนุมัติสมบูรณ์ทันที)
+    // สิทธิ์ผู้อนุมัติระดับผู้บริหาร (T3 Manager / T4 Director)
     isExecutiveApprover: { type: Boolean, default: false },
+    // สิทธิ์ผู้อนุมัติระดับ T5 (พี่กอย - อนุมัติสมบูรณ์ทันที)
+    isT5Approver: { type: Boolean, default: false },
     // สถานะปลดล็อคการลงทะเบียนญาติ (สำหรับให้แอดมินเปิดให้ลงใหม่)
     waterparkRegUnlocked: { type: Boolean, default: false },
     

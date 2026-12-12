@@ -61,6 +61,8 @@ function handleTabClick(tabName) {
     
     if (tabName === 'wp-reports' && document.getElementById('wp-report-month-input')?.value) {
         fetchMonthlyWaterparkReport();
+    } else if (tabName === 'settings') {
+        loadSystemSettings();
     }
 }
 
@@ -186,9 +188,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
 async function apiCall(endpoint, method = 'GET', body = null) {
     const options = { method, headers: {} };
-    if (body) { 
-        options.headers['Content-Type'] = 'application/json'; 
-        options.body = JSON.stringify(body); 
+    if (body) {
+        if (body instanceof FormData) {
+            options.body = body;
+        } else {
+            options.headers['Content-Type'] = 'application/json';
+            options.body = JSON.stringify(body);
+        }
     }
     const response = await fetch(`${API_BASE_URL}${endpoint}`, options);
     let data;
@@ -202,13 +208,13 @@ function checkAdminSession() {
     if (!storedUser) { window.location.href = 'index.html'; return; }
     const user = JSON.parse(storedUser);
     
-    if (user.role !== 'admin' && !user.isHeadApprover && !user.isExecutiveApprover) { window.location.href = 'index.html'; return; }
+    if (user.role !== 'admin' && !user.isHeadApprover && !user.isExecutiveApprover && !user.isT5Approver) { window.location.href = 'index.html'; return; }
     
     AppState.currentUser = user; 
     document.getElementById('admin-user-name').textContent = user.name;
 
     if (user.role !== 'admin') {
-        ['approvals','password-resets','stock','users','history','logs'].forEach(id => document.getElementById(`tab-${id}`).classList.add('hidden'));
+        ['approvals','password-resets','stock','stock-reports','users','settings','history','logs'].forEach(id => document.getElementById(`tab-${id}`)?.classList.add('hidden'));
         document.getElementById('tab-wp-approvals').classList.remove('hidden'); 
         document.getElementById('tab-wp-reports').classList.add('hidden');
         handleTabClick('wp-approvals');
@@ -255,6 +261,7 @@ async function loadAdminData() {
             initImportRequestsUI();
             
             await loadStockReport();
+            await loadSystemSettings();
         }
         loadWaterparkApprovals();
     } catch (error) { 
@@ -368,15 +375,19 @@ async function loadWaterparkApprovals() {
             
             const today = new Date(); today.setHours(0,0,0,0); 
             const visitDateObj = new Date(req.visitDate); visitDateObj.setHours(0,0,0,0); 
-            const isEditable = visitDateObj > today && AppState.currentUser.role === 'admin' && !req.isExecutiveApproval && req.status !== 'Pending_Head';
+            const isEditable = visitDateObj > today && AppState.currentUser.role === 'admin' && !req.isExecutiveApproval && !req.isT5Approval && req.status !== 'Pending_Head';
             
             const hasExpired = req.guests.some(g => g.isExpired);
             const urgentBadge = req.isUrgent ? `<span class="px-2 py-0.5 text-[9px] font-bold rounded-lg bg-red-100 text-red-700 border border-red-200 shadow-sm animate-pulse whitespace-nowrap ml-2">[ด่วนพิเศษ]</span>` : '';
 
             // 💡 แก้ไขลอจิกการมองเห็นปุ่มอนุมัติ
             let canApprove = false;
-            if (req.isExecutiveApproval) {
-                // รายการ Mgr/Dir: อนุมัติได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น (Admin/HR ดูได้อย่างเดียว)
+            if (req.isT5Approval) {
+                if (req.status === 'Pending_Head' && AppState.currentUser.isT5Approver && req.username !== AppState.currentUser.username) {
+                    canApprove = true;
+                }
+            } else if (req.isExecutiveApproval) {
+                // รายการ T3/T4: อนุมัติได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น (Admin/HR ดูได้อย่างเดียว)
                 if (req.status === 'Pending_Head' && AppState.currentUser.isExecutiveApprover && req.username !== AppState.currentUser.username) {
                     canApprove = true;
                 }
@@ -392,18 +403,22 @@ async function loadWaterparkApprovals() {
 
             let statusBadge = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-orange-100 text-orange-800 border border-orange-200 whitespace-nowrap">รอ HR อนุมัติ</span>';
             if (req.status === 'Pending_Head') {
-                statusBadge = req.isExecutiveApproval
-                    ? '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-sky-100 text-sky-700 border border-sky-200 whitespace-nowrap">รอผู้บริหารอนุมัติ</span>'
-                    : '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-800 border border-yellow-200 whitespace-nowrap">รอหัวหน้า</span>';
+                if (req.isT5Approval) {
+                    statusBadge = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">รอพี่กอยอนุมัติ (T5)</span>';
+                } else if (req.isExecutiveApproval) {
+                    statusBadge = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-sky-100 text-sky-700 border border-sky-200 whitespace-nowrap">รอผู้บริหารอนุมัติ</span>';
+                } else {
+                    statusBadge = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-800 border border-yellow-200 whitespace-nowrap">รอหัวหน้า</span>';
+                }
             }
             let actionButtons = '';
-            
+
             if (canApprove) {
-                let approveBtn = hasExpired 
-                    ? `<button disabled class="bg-slate-300 text-white text-[10px] font-bold py-1.5 px-2.5 rounded-lg shadow-sm cursor-not-allowed" title="มีบัตรหมดอายุ">ไม่อนุมัติ (บัตรหมดอายุ)</button>` 
+                let approveBtn = hasExpired
+                    ? `<button disabled class="bg-slate-300 text-white text-[10px] font-bold py-1.5 px-2.5 rounded-lg shadow-sm cursor-not-allowed" title="มีบัตรหมดอายุ">ไม่อนุมัติ (บัตรหมดอายุ)</button>`
                     : `<button class="wp-approve-btn bg-cyan-600 hover:bg-cyan-700 text-white text-[10px] font-bold py-1.5 px-2.5 rounded-lg shadow-sm transition-all" data-id="${req._id}">อนุมัติ</button>`;
                 let returnBtn = `<button class="wp-return-btn w-full mt-1.5 bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold py-1.5 px-2.5 rounded-lg shadow-sm transition-all" data-id="${req._id}">ให้แก้ไขใหม่</button>`;
-                
+
                 actionButtons = `
                     <div class="flex flex-col gap-1.5">
                         <div class="flex justify-center gap-1.5">
@@ -413,6 +428,8 @@ async function loadWaterparkApprovals() {
                         <div class="flex justify-center">${returnBtn}</div>
                     </div>
                 `;
+            } else if (req.isT5Approval) {
+                actionButtons = `<span class="inline-block px-2.5 py-1 text-[10px] font-bold rounded-lg bg-slate-100 text-slate-500 border border-slate-200 whitespace-nowrap">รอพี่กอยอนุมัติ (T5)</span>`;
             } else if (req.isExecutiveApproval) {
                 actionButtons = `<span class="inline-block px-2.5 py-1 text-[10px] font-bold rounded-lg bg-slate-100 text-slate-500 border border-slate-200 whitespace-nowrap">รอผู้บริหารอนุมัติ</span>`;
             } else if (req.status === 'Pending_Head') {
@@ -434,7 +451,7 @@ async function loadWaterparkApprovals() {
                             ${g.fullName} ${expiredBadge}
                         </span>
                         <div class="flex items-center gap-2">
-                            <span class="text-[9px] font-bold px-1.5 py-0.5 rounded border ${g.ticketType === 'FREE' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}">${g.ticketType === 'FREE' ? 'ฟรี' : 'ลด 50%'}</span>
+                            <span class="text-[9px] font-bold px-1.5 py-0.5 rounded border ${g.ticketType === 'FREE' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}">${g.ticketType === 'FREE' ? 'ฟรี' : 'สิทธิ์ 50%'}</span>
                             ${delBtn}
                         </div>
                     </div>
@@ -447,8 +464,8 @@ async function loadWaterparkApprovals() {
             const printAuditBtn = `<button onclick="printApprovalAudit('${req._id}')" class="w-full mt-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-[10px] font-bold py-1.5 rounded-lg transition-colors shadow-sm flex items-center justify-center gap-1">พิมพ์ประวัติอนุมัติ (PDF)</button>`;
             const urgentReasonBox = (req.isUrgent && req.urgentReason) ? `<div class="mt-3 bg-red-50 border border-red-200 p-2.5 rounded-lg"><p class="text-[10px] font-bold text-red-800 flex items-center gap-1">เหตุผลจองด่วน:</p><p class="text-[11px] text-red-700 mt-1 font-medium">${req.urgentReason}</p></div>` : '';
 
-            const requesterText = req.bookingType === 'AFFILIATE' 
-                ? `<span class="text-indigo-600">${req.affiliateName}</span> <br><span class="text-[9px] text-indigo-500 bg-indigo-50 px-1 rounded border border-indigo-100 mt-0.5 inline-block">[เครือ] ${req.affiliateCompany}</span>`
+            const requesterText = req.bookingType === 'AFFILIATE'
+                ? `<span class="text-indigo-600">${req.affiliateName}</span> <br><span class="text-[9px] text-indigo-500 bg-indigo-50 px-1 rounded border border-indigo-100 mt-0.5 inline-block">[เครือ] ${req.affiliateCompany}</span>${req.affiliateIdCard ? ` <span class="text-[9px] text-slate-500 font-mono">(${req.affiliateIdCard})</span>` : ''}`
                 : `<a href="#" class="clickable-username font-bold text-indigo-600 hover:underline" data-username="${req.username}">${req.username}</a>`;
 
             html += `
@@ -641,7 +658,7 @@ async function fetchDailyWaterparkReport(overrideDate) {
                             ${isFirstRow ? `<td rowspan="${totalRows}" class="px-4 py-3 text-sm font-bold text-slate-700 align-top border-r border-slate-100"><a href="#" class="clickable-username hover:underline text-indigo-600" data-username="${booking.username}">${booking.employeeName}</a></td>` : ''}
                             <td class="px-4 py-2 text-sm font-medium text-slate-700 flex items-center gap-2">${booking.employeeName} ${empLabel}</td>
                             <td class="px-4 py-2 text-center"><span class="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">เข้าฟรี</span></td>
-                            <td class="px-4 py-2 text-center text-xs text-slate-400">-</td>
+                            <td class="px-4 py-2 text-center text-xs ${booking.affiliateIdCard ? 'font-mono text-slate-600' : 'text-slate-400'}">${booking.affiliateIdCard || '-'}</td>
                             ${isEditable ? `<td class="px-2 py-2 text-center border-l border-slate-100">${isFirstRow ? cancelBtn : '-'}</td>` : ''}
                         </tr>
                     `;
@@ -756,7 +773,7 @@ function handlePrintWaterparkReport() {
                         ${isFirstRow ? `<td rowspan="${totalRows}" class="text-center font-bold">${globalIndex++}</td><td rowspan="${totalRows}">${booking.employeeName}</td>` : ''}
                         <td>${booking.employeeName} ${empLabel}</td>
                         <td class="text-center" style="color: #2563eb; font-weight: bold;">เข้าฟรี</td>
-                        <td class="text-center">-</td>
+                        <td class="text-center">${booking.affiliateIdCard || '-'}</td>
                         <td><span class="blank-line"></span></td>
                         <td><span class="blank-line"></span></td>
                     </tr>
@@ -802,7 +819,7 @@ window.printApprovalAudit = async function(bookingDbId) {
         
         let guestsHtml = '';
         booking.guests.forEach((g, idx) => {
-            const ticketType = g.ticketType === 'FREE' ? 'เข้าฟรี' : 'ลด 50%';
+            const ticketType = g.ticketType === 'FREE' ? 'เข้าฟรี' : 'สิทธิ์ 50%';
             guestsHtml += `<tr><td style="text-align:center;">${idx + 1}</td><td>${g.fullName}</td><td style="text-align:center;">${g.idCardNumber || '-'}</td><td style="text-align:center;">${ticketType}</td></tr>`;
         });
         if (booking.guests.length === 0) { guestsHtml = '<tr><td colspan="4" style="text-align:center;">ไม่มีผู้ติดตาม</td></tr>'; }
@@ -1725,14 +1742,16 @@ function renderUsersTable() {
             const stText = user.status === 'active' ? 'เปิดใช้งาน' : 'ปิดใช้งาน';
             const roleBadge = user.role === 'admin' ? '<span class="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border border-indigo-200">Admin</span>' : '<span class="bg-slate-100 text-slate-600 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border border-slate-200">User</span>';
             
-            let tierText = 'Tier 1 (Staff)'; let tierColor = 'bg-slate-100 text-slate-700';
-            if (user.positionLevel === 'Tier2_Asst') { tierText = 'Tier 2 (Asst)'; tierColor = 'bg-cyan-100 text-cyan-700'; }
-            else if (user.positionLevel === 'Tier2_Manager') { tierText = 'Tier 2 (Mgr)'; tierColor = 'bg-blue-100 text-blue-700'; }
-            else if (user.positionLevel === 'Tier3_Director') { tierText = 'Tier 3 (Dir)'; tierColor = 'bg-purple-100 text-purple-700'; }
+            let tierText = 'T1 (Staff)'; let tierColor = 'bg-slate-100 text-slate-700';
+            if (user.positionLevel === 'Tier2_Asst') { tierText = 'T2 (Asst)'; tierColor = 'bg-cyan-100 text-cyan-700'; }
+            else if (user.positionLevel === 'Tier2_Manager') { tierText = 'T3 (Mgr)'; tierColor = 'bg-blue-100 text-blue-700'; }
+            else if (user.positionLevel === 'Tier3_Director') { tierText = 'T4 (Dir)'; tierColor = 'bg-purple-100 text-purple-700'; }
+            else if (user.positionLevel === 'Tier5_VIP') { tierText = 'T5 (พิเศษ)'; tierColor = 'bg-amber-100 text-amber-800'; }
             
             const approverBadges = [];
             if (user.isHeadApprover) approverBadges.push('<span class="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-[10px] font-bold border border-yellow-300">หัวหน้าแผนก</span>');
-            if (user.isExecutiveApprover) approverBadges.push('<span class="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded text-[10px] font-bold border border-indigo-200">อนุมัติ Mgr/Dir</span>');
+            if (user.isExecutiveApprover) approverBadges.push('<span class="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded text-[10px] font-bold border border-indigo-200">อนุมัติ T3/T4</span>');
+            if (user.isT5Approver) approverBadges.push('<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded text-[10px] font-bold border border-amber-300">อนุมัติ T5 (พี่กอย)</span>');
             const headBadge = approverBadges.length > 0 ? `<div class="flex flex-col items-center gap-1">${approverBadges.join('')}</div>` : `<span class="text-slate-400 text-[10px]">-</span>`;
             const regUnlockedBadge = user.waterparkRegUnlocked ? '<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-200">เปิด</span>' : '<span class="bg-slate-100 text-slate-400 px-2 py-0.5 rounded text-[10px] font-bold border border-slate-200">ปิด</span>';
             const emailHtml = user.email ? `<p class="text-[10px] text-slate-500 mt-0.5">Email: ${user.email}</p>` : `<p class="text-[10px] text-slate-400 mt-0.5 italic">ไม่มีอีเมล</p>`;
@@ -1804,6 +1823,7 @@ async function handleSaveUser(e) {
         positionLevel: document.getElementById('user-form-position').value,
         isHeadApprover: document.getElementById('user-form-is-head') ? document.getElementById('user-form-is-head').checked : false,
         isExecutiveApprover: document.getElementById('user-form-is-exec-approver') ? document.getElementById('user-form-is-exec-approver').checked : false,
+        isT5Approver: document.getElementById('user-form-is-t5-approver') ? document.getElementById('user-form-is-t5-approver').checked : false,
         waterparkRegUnlocked: document.getElementById('user-form-reg-unlocked') ? document.getElementById('user-form-reg-unlocked').checked : false
     };
     
@@ -1837,6 +1857,7 @@ function populateUserForm(username) {
         document.getElementById('user-form-position').value = user.positionLevel || 'Tier1_Staff';
         if(document.getElementById('user-form-is-head')) document.getElementById('user-form-is-head').checked = user.isHeadApprover === true;
         if(document.getElementById('user-form-is-exec-approver')) document.getElementById('user-form-is-exec-approver').checked = user.isExecutiveApprover === true;
+        if(document.getElementById('user-form-is-t5-approver')) document.getElementById('user-form-is-t5-approver').checked = user.isT5Approver === true;
         if(document.getElementById('user-form-reg-unlocked')) document.getElementById('user-form-reg-unlocked').checked = user.waterparkRegUnlocked === true;
         
         // อนุญาตให้แก้ไข Username ได้แล้ว
@@ -1858,6 +1879,7 @@ function clearUserForm() {
     if(document.getElementById('user-form-username')) document.getElementById('user-form-username').disabled = false; 
     if(document.getElementById('user-form-is-head')) document.getElementById('user-form-is-head').checked = false;
     if(document.getElementById('user-form-is-exec-approver')) document.getElementById('user-form-is-exec-approver').checked = false;
+    if(document.getElementById('user-form-is-t5-approver')) document.getElementById('user-form-is-t5-approver').checked = false;
     if(document.getElementById('user-form-reg-unlocked')) document.getElementById('user-form-reg-unlocked').checked = false;
     
     const modalTitle = document.getElementById('user-modal-title');
@@ -2050,7 +2072,7 @@ async function openUnifiedUserProfileModal(username, defaultTab = 'uniform') {
                 else if (b.status === 'Returned') statusHtml = `<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-amber-100 text-amber-800 border border-amber-200">ตีกลับให้แก้ไข</span>`; 
 
                 let guestsHtml = b.guests.map(g => {
-                    const ticketType = g.ticketType === 'FREE' ? '<span class="text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">ฟรี</span>' : '<span class="text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">ลด 50%</span>';
+                    const ticketType = g.ticketType === 'FREE' ? '<span class="text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">ฟรี</span>' : '<span class="text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">สิทธิ์ 50%</span>';
                     return `<li class="text-xs text-slate-700 py-2 border-b border-slate-100 last:border-0 flex justify-between items-center"><span class="font-medium">${g.fullName} <span class="text-slate-400 font-mono ml-1 text-[10px]">${g.idCardNumber || ''}</span></span>${ticketType}</li>`;
                 }).join('');
                 if(b.guests.length === 0) guestsHtml = '<li class="text-xs text-slate-400 italic py-2 text-center">ไม่มีผู้ติดตาม</li>';
@@ -2511,7 +2533,8 @@ function setupAdminEventListeners() {
         document.getElementById('aff-cart-list').innerHTML = '<p class="text-center text-xs text-slate-400 py-2">ยังไม่ได้เพิ่มผู้ติดตาม</p>';
         document.getElementById('aff-cart-count').textContent = '0'; 
         document.getElementById('aff-company').value = '';
-        document.getElementById('aff-name').value = ''; 
+        document.getElementById('aff-name').value = '';
+        if (document.getElementById('aff-idcard')) document.getElementById('aff-idcard').value = '';
         document.getElementById('aff-date').value = '';
         openModalAnimation(document.getElementById('affiliate-modal'));
     });
@@ -2550,7 +2573,7 @@ function setupAdminEventListeners() {
             const list = document.getElementById('aff-cart-list');
             list.innerHTML = window.affiliateCart.map((g, i) => `
                 <div class="flex justify-between items-center p-2 bg-slate-50 border border-slate-100 rounded-lg">
-                    <span class="text-xs font-bold text-slate-700">${g.fullName} <span class="text-[9px] bg-amber-100 text-amber-700 px-1 rounded ml-1">ลด 50%</span></span>
+                    <span class="text-xs font-bold text-slate-700">${g.fullName} <span class="text-[9px] bg-amber-100 text-amber-700 px-1 rounded ml-1">สิทธิ์ 50%</span></span>
                     <button class="text-red-500 hover:bg-red-100 px-2 py-0.5 rounded text-[10px] font-bold" onclick="window.affiliateCart.splice(${i}, 1); this.parentElement.remove(); document.getElementById('aff-cart-count').textContent=window.affiliateCart.length;">ลบ</button>
                 </div>
             `).join('');
@@ -2563,17 +2586,19 @@ function setupAdminEventListeners() {
         const btn = e.target; 
         if (btn.dataset.isProcessing === 'true') return;
         
-        const company = document.getElementById('aff-company').value.trim(); 
-        const name = document.getElementById('aff-name').value.trim(); 
+        const company = document.getElementById('aff-company').value.trim();
+        const name = document.getElementById('aff-name').value.trim();
+        const idCard = (document.getElementById('aff-idcard')?.value || '').trim();
         const date = document.getElementById('aff-date').value;
-        
-        if (!company || !name || !date) return showNotification('กรุณากรอกข้อมูลพนักงานให้ครบ', 'error');
-        
-        btn.dataset.isProcessing = 'true'; 
+
+        if (!company || !name || !idCard || !date) return showNotification('กรุณากรอกข้อมูลพนักงานและเลขบัตรประชาชนให้ครบ', 'error');
+        if (!/^\d{13}$/.test(idCard)) return showNotification('เลขบัตรประชาชนพนักงานในเครือต้องเป็นตัวเลข 13 หลัก', 'error');
+
+        btn.dataset.isProcessing = 'true';
         showLoadingButton(btn, true);
-        
+
         try {
-            await apiCall('/api/waterpark/admin/affiliate-book', 'POST', { affiliateCompany: company, affiliateName: name, visitDate: date, guests: window.affiliateCart || [], adminUser: AppState.currentUser.username });
+            await apiCall('/api/waterpark/admin/affiliate-book', 'POST', { affiliateCompany: company, affiliateName: name, affiliateIdCard: idCard, visitDate: date, guests: window.affiliateCart || [], adminUser: AppState.currentUser.username });
             showNotification('บันทึกคิวพนักงานเครือและอนุมัติสำเร็จ!', 'success'); 
             closeModalAnimation(document.getElementById('affiliate-modal'));
             loadWaterparkApprovals(); 
@@ -3445,7 +3470,48 @@ function exportStockReportCSV() {
 }
 
 // Attach listener when DOM loads or script runs
+async function loadSystemSettings() {
+    try {
+        const s = await apiCall('/api/settings');
+        if (document.getElementById('setting-uniform-enabled')) document.getElementById('setting-uniform-enabled').checked = s.uniformMenuEnabled === true;
+        if (document.getElementById('setting-wp-booking-enabled')) document.getElementById('setting-wp-booking-enabled').checked = s.wpBookingEnabled !== false;
+        if (document.getElementById('setting-wp-history-enabled')) document.getElementById('setting-wp-history-enabled').checked = s.wpHistoryEnabled !== false;
+        if (document.getElementById('setting-booking-hours-enabled')) document.getElementById('setting-booking-hours-enabled').checked = s.bookingHoursEnabled !== false;
+        if (document.getElementById('setting-booking-open-time')) document.getElementById('setting-booking-open-time').value = s.bookingOpenTime || '08:00';
+        if (document.getElementById('setting-booking-close-time')) document.getElementById('setting-booking-close-time').value = s.bookingCloseTime || '17:00';
+    } catch (e) {
+        console.warn('Error loading system settings:', e);
+    }
+}
+
 setTimeout(() => {
     const exportBtn = document.getElementById('export-stock-report-btn');
     if (exportBtn) exportBtn.addEventListener('click', exportStockReportCSV);
+
+    const saveSettingsBtn = document.getElementById('save-settings-btn');
+    if (saveSettingsBtn) {
+        saveSettingsBtn.addEventListener('click', async () => {
+            if (saveSettingsBtn.dataset.isProcessing === 'true') return;
+            saveSettingsBtn.dataset.isProcessing = 'true';
+            const orig = saveSettingsBtn.innerHTML;
+            saveSettingsBtn.innerHTML = 'กำลังบันทึก...';
+            try {
+                await apiCall('/api/settings', 'POST', {
+                    adminUser: AppState.currentUser.username,
+                    uniformMenuEnabled: document.getElementById('setting-uniform-enabled')?.checked === true,
+                    wpBookingEnabled: document.getElementById('setting-wp-booking-enabled')?.checked !== false,
+                    wpHistoryEnabled: document.getElementById('setting-wp-history-enabled')?.checked !== false,
+                    bookingHoursEnabled: document.getElementById('setting-booking-hours-enabled')?.checked !== false,
+                    bookingOpenTime: document.getElementById('setting-booking-open-time')?.value || '08:00',
+                    bookingCloseTime: document.getElementById('setting-booking-close-time')?.value || '17:00'
+                });
+                showNotification('บันทึกการตั้งค่าเมนูและเวลาสำเร็จ', 'success');
+            } catch (err) {
+                showNotification(err.message, 'error');
+            } finally {
+                saveSettingsBtn.innerHTML = orig;
+                saveSettingsBtn.dataset.isProcessing = 'false';
+            }
+        });
+    }
 }, 1000);
