@@ -1779,7 +1779,7 @@ function renderUsersTable() {
                 <td class="p-3 text-center">${regUnlockedBadge}</td>
                 <td class="p-3 text-center">${headBadge}</td>
                 <td class="p-3 text-center">${roleBadge}</td>
-                <td class="p-3 text-center"><span class="px-2.5 py-1 font-bold text-[10px] rounded-lg ${stClass}">${stText}</span></td>
+                <td class="p-3 text-center whitespace-nowrap"><span class="inline-block whitespace-nowrap px-2.5 py-1 font-bold text-[10px] rounded-lg ${stClass}">${stText}</span></td>
                 <td class="p-3 text-center whitespace-nowrap">
                     <div class="flex items-center justify-center gap-1.5">
                         <button class="edit-user-btn p-1.5 text-slate-500 hover:text-indigo-600 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 rounded-md transition-colors" data-username="${user.username}" title="แก้ไขผู้ใช้งาน">แก้ไข</button>
@@ -3147,6 +3147,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="md:col-span-2">
                         <label class="block text-xs font-bold text-slate-500 mb-1">แนบรูปถ่ายบัตรประชาชน</label>
                         <input type="file" accept="image/*" class="w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-cyan-50 file:text-cyan-700 hover:file:bg-cyan-100" onchange="window.handleProxyGuestImage(event, ${index})" ${guest.file || guest.idCardImageUrl ? '' : 'required'}>
+                        ${guest.file ? `<p class="text-[11px] font-bold text-emerald-600 mt-1.5">✅ แนบไฟล์แล้ว: ${guest.file.name}</p>` : ''}
                         ${guest.localUrl ? `<img src="${guest.localUrl}" class="h-20 mt-2 rounded object-cover border border-slate-200">` : ''}
                     </div>
                 </div>
@@ -3208,10 +3209,12 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        const submitBtn = proxyForm.querySelector('button[type="submit"]');
-        const originalText = submitBtn.innerText;
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="animate-spin inline-block mr-2">⏳</span> กำลังอัปโหลดรูปภาพและบันทึก...';
+        const submitBtn = proxyModal.querySelector('button[type="submit"][form="director-proxy-form"]') || proxyForm.querySelector('button[type="submit"]');
+        const originalText = submitBtn ? submitBtn.innerText : 'ยืนยันการจอง';
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<span class="animate-spin inline-block mr-2">⏳</span> กำลังอัปโหลดรูปภาพและบันทึก...';
+        }
 
         try {
             // Upload images for all guests first
@@ -3220,8 +3223,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     const formData = new FormData();
                     formData.append('image', guest.file);
                     
+                    const uploadHeaders = {};
+                    if (AppState.currentUser?.token) uploadHeaders['Authorization'] = `Bearer ${AppState.currentUser.token}`;
                     const uploadRes = await fetch((window.API_BASE_URL || '') + '/api/upload', { 
                         method: 'POST', 
+                        headers: uploadHeaders,
                         body: formData 
                     }).then(r => r.json());
                     
@@ -3245,13 +3251,16 @@ document.addEventListener('DOMContentLoaded', () => {
             
             setTimeout(() => {
                 document.getElementById('tab-wp-approvals')?.click();
-            }, 500);
+                loadWaterparkApprovals();
+            }, 300);
 
         } catch (err) {
             showNotification(err.message, 'error');
         } finally {
-            submitBtn.disabled = false;
-            submitBtn.innerText = originalText;
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerText = originalText;
+            }
         }
     });
 
