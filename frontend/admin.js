@@ -1709,9 +1709,9 @@ function renderUsersTable() {
         const actionsContainer = document.getElementById('import-users-btn')?.parentElement || headerDiv.querySelector('.flex');
         if (actionsContainer) {
             const bulkHtml = `
-            <div class="inline-flex flex-wrap bg-slate-100 p-1 rounded-lg border border-slate-200 shadow-inner gap-1 shrink-0" title="ปลดล็อคให้เพิ่มรายชื่อญาติได้เกิน 8 คน">
-                <button id="btn-unlock-all" type="button" class="px-3 py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-white hover:shadow-sm rounded-md transition-all whitespace-nowrap flex items-center justify-center gap-1">ปลดล็อคญาติ (>8 คน)</button>
-                <button id="btn-lock-all" type="button" class="px-3 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-white hover:shadow-sm rounded-md transition-all whitespace-nowrap flex items-center justify-center gap-1">ล็อคที่ 8 คน</button>
+            <div class="inline-flex flex-wrap bg-slate-100 p-1 rounded-lg border border-slate-200 shadow-inner gap-1 shrink-0" title="เปิด-ปิดสิทธิ์จัดการรายชื่อญาติรายบุคคล (ทำงานร่วมกับเมนูจัดการรายชื่อญาติ)">
+                <button id="btn-unlock-all" type="button" class="px-3 py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-white hover:shadow-sm rounded-md transition-all whitespace-nowrap flex items-center justify-center gap-1">เปิดสิทธิ์แก้ญาติ</button>
+                <button id="btn-lock-all" type="button" class="px-3 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-white hover:shadow-sm rounded-md transition-all whitespace-nowrap flex items-center justify-center gap-1">ปิดสิทธิ์แก้ญาติ</button>
             </div>`;
             actionsContainer.insertAdjacentHTML('afterbegin', bulkHtml);
             document.getElementById('btn-unlock-all').addEventListener('click', () => handleBulkWaterparkReg(true));
@@ -1727,7 +1727,7 @@ function renderUsersTable() {
                 <th class="px-3 py-3 text-left">ชื่อ-สกุล</th>
                 <th class="px-3 py-3 text-left">แผนก</th>
                 <th class="px-3 py-3 text-center">ระดับสวนน้ำ</th>
-                <th class="px-3 py-3 text-center">เพิ่มญาติ &gt;8 คน</th>
+                <th class="px-3 py-3 text-center">สิทธิ์แก้ญาติ</th>
                 <th class="px-3 py-3 text-center">สิทธิ์อนุมัติ</th>
                 <th class="px-3 py-3 text-center">ระบบเบิกชุด</th>
                 <th class="px-3 py-3 text-center">สถานะ</th>
@@ -1789,7 +1789,7 @@ function renderUsersTable() {
 }
 
 function handleBulkWaterparkReg(isUnlock) {
-    const actionText = isUnlock ? 'ปลดล็อคให้เพิ่มญาติเกิน 8 คน' : 'ล็อคโควต้าญาติที่ 8 คน';
+    const actionText = isUnlock ? 'เปิดสิทธิ์จัดการรายชื่อญาติ' : 'ปิดสิทธิ์จัดการรายชื่อญาติ';
     showConfirmModal(`ยืนยันการ${actionText} สำหรับพนักงาน "ทุกคน" ใช่หรือไม่?`, async () => {
         const btn = isUnlock ? document.getElementById('btn-unlock-all') : document.getElementById('btn-lock-all');
         const originalText = btn ? btn.innerHTML : '';

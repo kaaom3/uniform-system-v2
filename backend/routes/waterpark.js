@@ -438,9 +438,12 @@ router.post('/relatives', async (req, res) => {
         const { username, fullName, idCardNumber, idCardExpiry, idCardImageUrl } = req.body;
         const user = await User.findOne({ username });
         if (!user) return res.status(404).json({ error: 'ไม่พบผู้ใช้งาน' });
+        if (!user.waterparkRegUnlocked) {
+            return res.status(403).json({ error: 'บัญชีของคุณถูกปิดสิทธิ์จัดการรายชื่อญาติ กรุณาติดต่อ Admin/HR' });
+        }
 
         const count = await WaterparkRelative.countDocuments({ username, isActive: true });
-        if (count >= 8 && !user.waterparkRegUnlocked) return res.status(400).json({ error: 'ลงทะเบียนญาติครบ 8 คนแล้ว (ติดล็อค)' });
+        if (count >= 8) return res.status(400).json({ error: 'ลงทะเบียนญาติครบ 8 คนแล้ว (ติดล็อค)' });
 
         const relative = new WaterparkRelative({ username, fullName, idCardNumber, idCardExpiry, idCardImageUrl });
         await relative.save();
@@ -457,6 +460,11 @@ router.delete('/relatives/:id', async (req, res) => {
 
         const relative = await WaterparkRelative.findById(req.params.id);
         if (!relative) return res.status(404).json({ error: 'ไม่พบข้อมูลญาติ' });
+
+        const owner = await User.findOne({ username: relative.username });
+        if (!owner || !owner.waterparkRegUnlocked) {
+            return res.status(403).json({ error: 'บัญชีของคุณถูกปิดสิทธิ์จัดการรายชื่อญาติ กรุณาติดต่อ Admin/HR' });
+        }
         
         if (relative.idCardImageUrl && relative.idCardImageUrl !== 'DELETED') {
             await deleteCloudinaryImage(relative.idCardImageUrl);

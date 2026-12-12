@@ -158,7 +158,7 @@ function applyBookingMenuAndHoursRules() {
     const relativesMenuEnabled = rules.wpRelativesEnabled !== false;
     const historyEnabled = rules.wpHistoryEnabled !== false;
     const isTier1 = WPState.tier === 'Tier1_Staff';
-    const canUseRelativesTab = relativesMenuEnabled && isTier1;
+    const canUseRelativesTab = relativesMenuEnabled && (WPState.regUnlocked === true) && isTier1;
 
     if (navBooking) navBooking.classList.toggle('hidden', !bookingEnabled);
     if (navRelatives) navRelatives.classList.toggle('hidden', !canUseRelativesTab);
@@ -211,7 +211,10 @@ function applyBookingMenuAndHoursRules() {
 
     if (!bookingEnabled) {
         closedBanner?.classList.remove('hidden');
-        if (!historyEnabled && relativesMenuEnabled && !isTier1) {
+        if (!historyEnabled && relativesMenuEnabled && isTier1 && WPState.regUnlocked !== true) {
+            if (closedTitle) closedTitle.textContent = '🔒 บัญชีของคุณถูกปิดสิทธิ์จัดการรายชื่อญาติ';
+            if (closedDesc) closedDesc.textContent = 'กรุณาติดต่อฝ่ายบุคคล (HR) หรือ Admin เพื่อเปิดสิทธิ์ในระบบจัดการผู้ใช้งาน';
+        } else if (!historyEnabled && relativesMenuEnabled && !isTier1) {
             if (closedTitle) closedTitle.textContent = 'ℹ️ ขณะนี้เปิดใช้งานเฉพาะเมนูจัดการรายชื่อญาติ (สำหรับพนักงาน Tier 1)';
             if (closedDesc) closedDesc.textContent = 'ระดับสิทธิ์ของคุณไม่ต้องลงทะเบียนรายชื่อญาติล่วงหน้า เมนูจองสิทธิ์เข้าสวนน้ำปิดให้บริการชั่วคราว';
         } else {
@@ -357,10 +360,10 @@ function setupUIByTier() {
         }
     } else {
         if (note) note.className = 'text-xs font-bold mb-4 px-3.5 py-2.5 rounded-xl bg-blue-50/90 border border-blue-200 text-[#0054a8]';
-        const relativesOpen = !WPState.bookingRules || WPState.bookingRules.wpRelativesEnabled !== false;
+        const canManageRelatives = (!WPState.bookingRules || WPState.bookingRules.wpRelativesEnabled !== false) && (WPState.regUnlocked === true);
         if (WPState.tier === 'Tier1_Staff') {
-            if (note) note.textContent = relativesOpen
-                ? 'เลือกญาติเพื่อใช้โควต้าฟรี (เพิ่มรายชื่อได้ที่แท็บจัดการรายชื่อญาติ) หรือเพิ่มบุคคลภายนอก (สิทธิ์ 50%)'
+            if (note) note.textContent = canManageRelatives
+                ? 'เลือกญาติเพื่อใช้โควต้าฟรี (เพิ่มรายชื่อได้ที่แท็บจัดการรายชื่อญาติ สูงสุด 8 คน) หรือเพิ่มบุคคลภายนอก (สิทธิ์ 50%)'
                 : 'เลือกญาติเพื่อใช้โควต้าฟรี หรือเพิ่มบุคคลภายนอก (สิทธิ์ 50%)';
         } else if (WPState.tier === 'Tier2_Asst' || WPState.tier === 'Tier2_Manager') {
             if (note) note.textContent = 'สามารถกรอกข้อมูลเพื่อใช้โควต้าฟรี หรือกดปุ่มเพิ่ม (สิทธิ์ 50%) หากไม่ต้องการหักโควต้า';
@@ -369,9 +372,9 @@ function setupUIByTier() {
         }
     }
 
-    const relativesMenuEnabled = !WPState.bookingRules || WPState.bookingRules.wpRelativesEnabled !== false;
+    const canManageRelativesPanel = (!WPState.bookingRules || WPState.bookingRules.wpRelativesEnabled !== false) && (WPState.regUnlocked === true);
     if (WPState.tier === 'Tier1_Staff') {
-        if (relativesMenuEnabled) {
+        if (canManageRelativesPanel) {
             document.getElementById('wp-relative-panel')?.classList.remove('hidden');
             document.getElementById('nav-tab-relatives')?.classList.remove('hidden');
         } else {
@@ -448,7 +451,7 @@ function renderRelativesList() {
         const totalCount = WPState.relatives.length + WPState.relativesCart.length;
         if(countLabel) countLabel.textContent = `${totalCount}/8`;
 
-        if (totalCount >= 8 && !WPState.regUnlocked) {
+        if (totalCount >= 8) {
             if(form) form.classList.add('hidden');
             if(lockedMsg) lockedMsg.classList.remove('hidden');
         } else {
@@ -556,7 +559,7 @@ function renderRelativesCart() {
         
         const form = document.getElementById('wp-add-rel-form');
         const lockedMsg = document.getElementById('wp-locked-msg');
-        if (totalCount >= 8 && !WPState.regUnlocked) {
+        if (totalCount >= 8) {
             if(form) form.classList.add('hidden');
             if(lockedMsg) lockedMsg.classList.remove('hidden');
         } else {

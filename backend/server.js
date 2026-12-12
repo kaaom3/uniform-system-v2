@@ -376,7 +376,7 @@ app.post('/api/users/bulk-waterpark-reg', async (req, res) => {
         await logAdminAction(
             adminUser,
             'User Management',
-            `${unlocked ? 'ปลดล็อคเพิ่มญาติ (>8 คน)' : 'ล็อคโควต้าญาติ (สูงสุด 8 คน)'} ให้พนักงานทั้งหมด (${result.modifiedCount || 0} บัญชี)`
+            `${unlocked ? 'เปิดสิทธิ์จัดการรายชื่อญาติ' : 'ปิดสิทธิ์จัดการรายชื่อญาติ'} ให้พนักงานทั้งหมด (${result.modifiedCount || 0} บัญชี)`
         );
         res.json({ success: true, modifiedCount: result.modifiedCount || 0 });
     } catch (err) {
