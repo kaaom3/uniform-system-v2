@@ -21,6 +21,8 @@ const userSchema = new mongoose.Schema({
     },
     // สิทธิ์การเป็นหัวหน้าผู้อนุมัติประจำแผนก (สวนน้ำ)
     isHeadApprover: { type: Boolean, default: false },
+    // สิทธิ์ผู้อนุมัติฝ่ายบุคคล (HR) สำหรับขั้น Pending_HR (แยกออกจาก Admin ทั่วไป)
+    isHrApprover: { type: Boolean, default: false },
     // สิทธิ์ผู้อนุมัติระดับผู้บริหาร (T3 Manager / T4 Director)
     isExecutiveApprover: { type: Boolean, default: false },
     // สิทธิ์ผู้อนุมัติระดับ T5 (พิเศษ - อนุมัติสมบูรณ์ทันที)

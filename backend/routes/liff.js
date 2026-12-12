@@ -22,6 +22,7 @@ router.post('/login', async (req, res) => {
             department: user.department, 
             role: user.role, 
             isHeadApprover: user.isHeadApprover, 
+            isHrApprover: user.isHrApprover === true,
             isExecutiveApprover: user.isExecutiveApprover === true,
             isT5Approver: user.isT5Approver === true,
             mustChangePassword: user.mustChangePassword 
@@ -58,6 +59,7 @@ router.post('/bind', async (req, res) => {
             department: user.department, 
             role: user.role, 
             isHeadApprover: user.isHeadApprover, 
+            isHrApprover: user.isHrApprover === true,
             isExecutiveApprover: user.isExecutiveApprover === true,
             isT5Approver: user.isT5Approver === true,
             mustChangePassword: user.mustChangePassword 

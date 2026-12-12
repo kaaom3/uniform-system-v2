@@ -208,7 +208,7 @@ function checkAdminSession() {
     if (!storedUser) { window.location.href = 'index.html'; return; }
     const user = JSON.parse(storedUser);
     
-    if (user.role !== 'admin' && !user.isHeadApprover && !user.isExecutiveApprover && !user.isT5Approver) { window.location.href = 'index.html'; return; }
+    if (user.role !== 'admin' && !user.isHeadApprover && !user.isHrApprover && !user.isExecutiveApprover && !user.isT5Approver) { window.location.href = 'index.html'; return; }
     
     AppState.currentUser = user; 
     document.getElementById('admin-user-name').textContent = user.name;
@@ -375,7 +375,7 @@ async function loadWaterparkApprovals() {
             
             const today = new Date(); today.setHours(0,0,0,0); 
             const visitDateObj = new Date(req.visitDate); visitDateObj.setHours(0,0,0,0); 
-            const isEditable = visitDateObj > today && AppState.currentUser.role === 'admin' && !req.isExecutiveApproval && !req.isT5Approval && req.status !== 'Pending_Head';
+            const isEditable = visitDateObj > today && AppState.currentUser.isHrApprover === true && !req.isExecutiveApproval && !req.isT5Approval && req.status === 'Pending_HR';
             
             const hasExpired = req.guests.some(g => g.isExpired);
             const urgentBadge = req.isUrgent ? `<span class="px-2 py-0.5 text-[9px] font-bold rounded-lg bg-red-100 text-red-700 border border-red-200 shadow-sm animate-pulse whitespace-nowrap ml-2">[ด่วนพิเศษ]</span>` : '';
@@ -392,8 +392,8 @@ async function loadWaterparkApprovals() {
                     canApprove = true;
                 }
             } else if (req.status === 'Pending_HR') {
-                // ขั้นที่ 2: หัวหน้าอนุมัติแล้ว -> HR/Admin กดอนุมัติได้
-                if (AppState.currentUser.role === 'admin') canApprove = true;
+                // ขั้นที่ 2: หัวหน้าอนุมัติแล้ว -> เฉพาะผู้มีสิทธิ์ "ผู้อนุมัติฝ่ายบุคคล (HR)" เท่านั้นที่อนุมัติได้ (Admin ทั่วไปดูได้อย่างเดียว)
+                if (AppState.currentUser.isHrApprover === true && req.username !== AppState.currentUser.username) canApprove = true;
             } else if (req.status === 'Pending_Head') {
                 // ขั้นที่ 1: รอหัวหน้าแผนกอนุมัติก่อน (HR/Admin ทั่วไปยังกดอนุมัติไม่ได้)
                 const isAssignedHead = req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username);
@@ -434,6 +434,8 @@ async function loadWaterparkApprovals() {
                 actionButtons = `<span class="inline-block px-2.5 py-1 text-[10px] font-bold rounded-lg bg-slate-100 text-slate-500 border border-slate-200 whitespace-nowrap">รอผู้บริหารอนุมัติ</span>`;
             } else if (req.status === 'Pending_Head') {
                 actionButtons = `<span class="inline-block px-2.5 py-1 text-[10px] font-bold rounded-lg bg-slate-100 text-slate-500 border border-slate-200 whitespace-nowrap">รอหัวหน้าอนุมัติ</span>`;
+            } else if (req.status === 'Pending_HR') {
+                actionButtons = `<span class="inline-block px-2.5 py-1 text-[10px] font-bold rounded-lg bg-slate-100 text-slate-500 border border-slate-200 whitespace-nowrap">รอ HR อนุมัติ</span>`;
             } else {
                 actionButtons = `<span class="text-[10px] text-slate-400">รอตามสเต็ป</span>`;
             }
@@ -1753,6 +1755,7 @@ function renderUsersTable() {
             
             const approverBadges = [];
             if (user.isHeadApprover) approverBadges.push('<span class="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-[10px] font-bold border border-yellow-300">หัวหน้าแผนก</span>');
+            if (user.isHrApprover) approverBadges.push('<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-300">ฝ่ายบุคคล (HR)</span>');
             if (user.isExecutiveApprover) approverBadges.push('<span class="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded text-[10px] font-bold border border-indigo-200">อนุมัติ T3/T4</span>');
             if (user.isT5Approver) approverBadges.push('<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded text-[10px] font-bold border border-amber-300">อนุมัติ T5 (พิเศษ)</span>');
             const headBadge = approverBadges.length > 0 ? `<div class="flex flex-col items-center gap-1">${approverBadges.join('')}</div>` : `<span class="text-slate-400 text-[10px]">-</span>`;
@@ -1825,6 +1828,7 @@ async function handleSaveUser(e) {
         status: document.getElementById('user-form-status').value, 
         positionLevel: document.getElementById('user-form-position').value,
         isHeadApprover: document.getElementById('user-form-is-head') ? document.getElementById('user-form-is-head').checked : false,
+        isHrApprover: document.getElementById('user-form-is-hr-approver') ? document.getElementById('user-form-is-hr-approver').checked : false,
         isExecutiveApprover: document.getElementById('user-form-is-exec-approver') ? document.getElementById('user-form-is-exec-approver').checked : false,
         isT5Approver: document.getElementById('user-form-is-t5-approver') ? document.getElementById('user-form-is-t5-approver').checked : false,
         waterparkRegUnlocked: document.getElementById('user-form-reg-unlocked') ? document.getElementById('user-form-reg-unlocked').checked : false
@@ -1859,6 +1863,7 @@ function populateUserForm(username) {
         document.getElementById('user-form-status').value = user.status || 'active'; 
         document.getElementById('user-form-position').value = user.positionLevel || 'Tier1_Staff';
         if(document.getElementById('user-form-is-head')) document.getElementById('user-form-is-head').checked = user.isHeadApprover === true;
+        if(document.getElementById('user-form-is-hr-approver')) document.getElementById('user-form-is-hr-approver').checked = user.isHrApprover === true;
         if(document.getElementById('user-form-is-exec-approver')) document.getElementById('user-form-is-exec-approver').checked = user.isExecutiveApprover === true;
         if(document.getElementById('user-form-is-t5-approver')) document.getElementById('user-form-is-t5-approver').checked = user.isT5Approver === true;
         if(document.getElementById('user-form-reg-unlocked')) document.getElementById('user-form-reg-unlocked').checked = user.waterparkRegUnlocked === true;
@@ -1881,6 +1886,7 @@ function clearUserForm() {
     
     if(document.getElementById('user-form-username')) document.getElementById('user-form-username').disabled = false; 
     if(document.getElementById('user-form-is-head')) document.getElementById('user-form-is-head').checked = false;
+    if(document.getElementById('user-form-is-hr-approver')) document.getElementById('user-form-is-hr-approver').checked = false;
     if(document.getElementById('user-form-is-exec-approver')) document.getElementById('user-form-is-exec-approver').checked = false;
     if(document.getElementById('user-form-is-t5-approver')) document.getElementById('user-form-is-t5-approver').checked = false;
     if(document.getElementById('user-form-reg-unlocked')) document.getElementById('user-form-reg-unlocked').checked = false;

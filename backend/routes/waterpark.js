@@ -187,7 +187,14 @@ async function verifyWaterparkApprovalActor(booking, actorUsername) {
             }
         }
         if (!isAssignedHead && !isDeptHead) {
-            return { ok: false, status: 403, message: 'ต้องรอหัวหน้าแผนกอนุมัติก่อน HR/Admin จึงจะดำเนินการได้' };
+            return { ok: false, status: 403, message: 'ต้องรอหัวหน้าแผนกอนุมัติก่อน HR จึงจะดำเนินการได้' };
+        }
+    } else if (booking.status === 'Pending_HR') {
+        if (!actorUser || !actorUser.isHrApprover) {
+            return { ok: false, status: 403, message: 'รายการนี้ต้องอนุมัติโดย "ผู้อนุมัติฝ่ายบุคคล (HR)" เท่านั้น (บัญชี Admin ทั่วไปดูได้อย่างเดียว)' };
+        }
+        if (actorUser.username === booking.username) {
+            return { ok: false, status: 403, message: 'ไม่สามารถดำเนินการคำขอของตนเองได้' };
         }
     }
     return { ok: true, actorUser };
@@ -927,31 +934,18 @@ router.get('/approvals/pending', async (req, res) => {
             if (actorDoc && actorDoc.isT5Approver) {
                 orConds.push({ status: 'Pending_Head', isT5Approval: true, username: { $ne: username } });
             }
+            if (actorDoc && actorDoc.isHrApprover) {
+                orConds.push({ status: 'Pending_HR', username: { $ne: username } });
+            }
             query.$or = orConds;
         }
 
         const bookings = await WaterparkBooking.find(query).sort({ createdAt: 1 }).lean();
-        
+
         const today = new Date();
         today.setHours(0,0,0,0);
 
         for (let b of bookings) {
-            if (b.bookingType === 'AFFILIATE' && isStoredImageUrl(b.affiliateIdCardImageUrl)) {
-                hasValidImages = true;
-                externalGuestImages.add(b.affiliateIdCardImageUrl);
-                doc.fontSize(16).text(`รหัสการจอง (Booking ID): ${b.bookingId}`);
-                doc.fontSize(14).text(`พนักงานในเครือ: ${b.affiliateName} (เครือ ${b.affiliateCompany})`);
-                doc.text(`เลขบัตรประชาชน: ${b.affiliateIdCard || 'ไม่ระบุ'}`);
-                doc.moveDown(0.5);
-                const empImgBuffer = await fetchImageBuffer(b.affiliateIdCardImageUrl);
-                if (empImgBuffer) {
-                    try { doc.image(empImgBuffer, { fit: [300, 200], align: 'left' }); }
-                    catch (e) { doc.text('[ ไม่สามารถโหลดภาพลง PDF ได้ ]'); }
-                } else {
-                    doc.text('[ ไม่พบไฟล์รูปภาพจาก URL ]');
-                }
-                doc.moveDown(2);
-            }
             for (let g of b.guests) {
                 let expiryDateToCheck = g.idCardExpiry;
                 
@@ -1019,14 +1013,14 @@ router.post('/approvals/action', async (req, res) => {
                 return res.status(400).json({ error: 'ไม่อนุมัติ: มีผู้ติดตามที่บัตรประชาชนหมดอายุ กรุณาคลิก "ให้แก้ไขใหม่" แทน' });
             }
 
-            if (role === 'admin' || booking.isExecutiveApproval || booking.isT5Approval) {
+            if (booking.isT5Approval || booking.isExecutiveApproval || booking.status === 'Pending_HR') {
                 booking.status = 'Approved';
                 booking.hrApprover = adminUser;
                 const approveNote = booking.isT5Approval
                     ? 'ผู้อนุมัติระดับ T5 อนุมัติสมบูรณ์ทันที'
                     : booking.isExecutiveApproval
                         ? 'ผู้บริหารอนุมัติสมบูรณ์ทันที'
-                        : 'แอดมิน/บุคคล อนุมัติขั้นสุดท้าย';
+                        : 'ฝ่ายบุคคล (HR) อนุมัติขั้นสุดท้าย';
                 booking.approvalHistory.push({ action: 'HR_APPROVED', actor: adminUser, note: approveNote });
             } else {
                 booking.status = 'Pending_HR';
@@ -1299,9 +1293,25 @@ cron.schedule('0 17 * * 0', async () => {
         doc.moveDown(2);
 
         let hasValidImages = false;
-        const externalGuestImages = new Set(); 
+        const externalGuestImages = new Set();
 
         for (let b of bookings) {
+            if (b.bookingType === 'AFFILIATE' && isStoredImageUrl(b.affiliateIdCardImageUrl)) {
+                hasValidImages = true;
+                externalGuestImages.add(b.affiliateIdCardImageUrl);
+                doc.fontSize(16).text(`รหัสการจอง (Booking ID): ${b.bookingId}`);
+                doc.fontSize(14).text(`พนักงานในเครือ: ${b.affiliateName} (เครือ ${b.affiliateCompany})`);
+                doc.text(`เลขบัตรประชาชน: ${b.affiliateIdCard || 'ไม่ระบุ'}`);
+                doc.moveDown(0.5);
+                const empImgBuffer = await fetchImageBuffer(b.affiliateIdCardImageUrl);
+                if (empImgBuffer) {
+                    try { doc.image(empImgBuffer, { fit: [300, 200], align: 'left' }); }
+                    catch (e) { doc.text('[ ไม่สามารถโหลดภาพลง PDF ได้ ]'); }
+                } else {
+                    doc.text('[ ไม่พบไฟล์รูปภาพจาก URL ]');
+                }
+                doc.moveDown(2);
+            }
             for (let g of b.guests) {
                 if (isStoredImageUrl(g.idCardImageUrl)) {
                     

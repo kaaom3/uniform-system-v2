@@ -277,6 +277,7 @@ app.post('/api/auth/login', async (req, res) => {
             department: user.department, 
             role: user.role, 
             isHeadApprover: user.isHeadApprover, // ส่งสถานะหัวหน้าเพื่อใช้ใน Frontend
+            isHrApprover: user.isHrApprover === true, // ส่งสถานะผู้อนุมัติ HR (แยกจาก Admin)
             isExecutiveApprover: user.isExecutiveApprover === true, // ส่งสถานะผู้อนุมัติระดับผู้บริหาร
             isT5Approver: user.isT5Approver === true, // ส่งสถานะผู้อนุมัติระดับ T5 (พิเศษ)
             mustChangePassword: user.mustChangePassword 

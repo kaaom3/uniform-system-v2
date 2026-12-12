@@ -97,7 +97,7 @@ function onLoginSuccess(user) {
     applyPortalMenuSettings();
 
     // 💡 แต่ถ้าเป็น Admin หรือ หัวหน้า/ผู้บริหาร/T5 ให้ดึงข้อมูลรออนุมัติมาโชว์ที่ Widget หน้าแรก
-    if (user.role === 'admin' || user.isHeadApprover || user.isExecutiveApprover || user.isT5Approver) {
+    if (user.role === 'admin' || user.isHeadApprover || user.isHrApprover || user.isExecutiveApprover || user.isT5Approver) {
         loadWaterparkApprovals();
     }
 
@@ -278,10 +278,10 @@ function renderWaterparkDashboardWidget(requests) {
             if (req.status === 'Pending_Head' && AppState.currentUser.isExecutiveApprover && req.username !== AppState.currentUser.username) {
                 canApprove = true;
             }
-        } else if (AppState.currentUser.role === 'admin') {
-            if (req.status === 'Pending_HR') canApprove = true;
-        } else {
-            if (req.status === 'Pending_Head' && req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username)) canApprove = true;
+        } else if (req.status === 'Pending_HR') {
+            if (AppState.currentUser.isHrApprover === true && req.username !== AppState.currentUser.username) canApprove = true;
+        } else if (req.status === 'Pending_Head') {
+            if (req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username)) canApprove = true;
         }
 
         if (canApprove) {
@@ -296,7 +296,9 @@ function renderWaterparkDashboardWidget(requests) {
         } else if (req.status === 'Pending_Head' && req.isExecutiveApproval) {
             actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-sky-700 font-bold bg-sky-50 px-2 py-1.5 rounded border border-sky-200 inline-block w-full">⏳ รอผู้บริหารพิจารณา</span></div>`;
         } else if (req.status === 'Pending_Head') {
-            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-amber-300 font-bold bg-amber-500/20 px-2 py-1.5 rounded border border-amber-500/30 inline-block w-full">⏳ รอหัวหน้าพิจารณา</span></div>`;
+            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-1.5 rounded border border-amber-200 inline-block w-full">⏳ รอหัวหน้าพิจารณา</span></div>`;
+        } else if (req.status === 'Pending_HR') {
+            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-orange-700 font-bold bg-orange-50 px-2 py-1.5 rounded border border-orange-200 inline-block w-full">⏳ รอฝ่ายบุคคล (HR) พิจารณา</span></div>`;
         }
 
         html += `
