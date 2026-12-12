@@ -41,7 +41,30 @@ function checkSession() {
     if (storedUser) {
         try { onLoginSuccess(JSON.parse(storedUser)); } 
         catch (e) { sessionStorage.removeItem('currentUser'); }
+        return;
     }
+    const tempUserRaw = sessionStorage.getItem('tempUser');
+    if (tempUserRaw) {
+        try {
+            const tempUser = JSON.parse(tempUserRaw);
+            if (tempUser && tempUser.mustChangePassword) {
+                openForceChangePasswordModal();
+            }
+        } catch (e) {
+            sessionStorage.removeItem('tempUser');
+        }
+    }
+}
+
+function openForceChangePasswordModal() {
+    const errEl = document.getElementById('password-change-error');
+    if (errEl) errEl.textContent = '';
+    const newPwd = document.getElementById('new-password');
+    const confirmPwd = document.getElementById('confirm-password');
+    if (newPwd) newPwd.value = '';
+    if (confirmPwd) confirmPwd.value = '';
+    openModalAnimation(document.getElementById('force-change-password-modal'));
+    setTimeout(() => newPwd?.focus(), 150);
 }
 
 async function handleLogin(e) {
@@ -74,8 +97,8 @@ function onLoginSuccess(user) {
     }
 
     if (user.mustChangePassword) { 
-        openModalAnimation(document.getElementById('force-change-password-modal')); 
         sessionStorage.setItem('tempUser', JSON.stringify(user));
+        openForceChangePasswordModal();
         return; 
     }
 
@@ -374,6 +397,13 @@ function setupEventListeners() {
     document.getElementById('show-forgot-password-options')?.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('login-view').classList.add('hidden'); document.getElementById('forgot-password-view').classList.remove('hidden'); });
     document.getElementById('back-to-login-link')?.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('forgot-password-view').classList.add('hidden'); document.getElementById('login-view').classList.remove('hidden'); });
     document.getElementById('force-change-password-btn')?.addEventListener('click', handleForceChangePassword);
+    document.getElementById('cancel-force-change-btn')?.addEventListener('click', () => {
+        sessionStorage.removeItem('tempUser');
+        closeModalAnimation(document.getElementById('force-change-password-modal'));
+    });
+    const handleForcePwdEnter = (e) => { if (e.key === 'Enter') handleForceChangePassword(); };
+    document.getElementById('new-password')?.addEventListener('keyup', handleForcePwdEnter);
+    document.getElementById('confirm-password')?.addEventListener('keyup', handleForcePwdEnter);
     document.getElementById('check-reset-status-btn')?.addEventListener('click', handleForgotPasswordRequest);
 
     // ดักจับปุ่มอนุมัติ/ปฏิเสธใน Widget

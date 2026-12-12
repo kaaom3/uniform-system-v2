@@ -58,7 +58,7 @@
     </div>
 
     <!-- Notification Toast -->
-    <div id="notification" class="hidden fixed top-5 right-5 text-[#0054a8] py-3 px-6 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.3)] z-[999] transition-all font-medium border border-[#27aae1]/30 backdrop-blur-md">
+    <div id="notification" class="hidden fixed top-5 right-5 text-white py-3 px-6 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.2)] z-[999] transition-all font-bold border border-white/30 backdrop-blur-md">
         <p id="notification-message"></p>
     </div>
 
@@ -170,19 +170,28 @@
     </div>
 
     <!-- Modal บังคับเปลี่ยนรหัสผ่าน -->
-    <div id="force-change-password-modal" class="hidden fixed inset-0 bg-slate-900/90 backdrop-blur-md overflow-y-auto h-full w-full z-[100] flex items-center justify-center opacity-0 transition-opacity duration-300">
-        <div class="relative mx-auto p-10 border border-[#27aae1]/30 w-full max-w-md shadow-2xl rounded-[2rem] bg-slate-800/80 backdrop-blur-xl scale-95 transition-all">
-            <div class="w-16 h-16 bg-gradient-to-tr from-emerald-400 to-teal-500 rounded-full flex items-center justify-center mx-auto mb-6 shadow-lg border border-[#27aae1]/30">
+    <div id="force-change-password-modal" class="hidden fixed inset-0 bg-[#f0f9ff]/85 backdrop-blur-md overflow-y-auto h-full w-full z-[100] flex items-center justify-center p-4 opacity-0 transition-opacity duration-300">
+        <div class="relative mx-auto p-8 sm:p-10 border border-[#27aae1]/30 w-full max-w-md shadow-2xl rounded-[2rem] bg-white/90 backdrop-blur-xl transition-all">
+            <div class="w-16 h-16 bg-gradient-to-tr from-indigo-500 to-cyan-400 rounded-full flex items-center justify-center mx-auto mb-5 shadow-lg border border-white/60">
                 <span class="text-2xl">🔑</span>
             </div>
-            <h3 class="text-2xl font-black text-[#0054a8] mb-2 text-center">อัปเดตรหัสผ่านใหม่</h3>
-            <p class="text-slate-600 text-sm text-center mb-8">เพื่อความปลอดภัย กรุณาตั้งรหัสผ่านใหม่ของคุณ</p>
-            
-            <input type="password" id="new-password" placeholder="รหัสผ่านใหม่ (4 ตัวอักษรขึ้นไป)" class="w-full px-5 py-4 bg-white/60 border border-[#27aae1]/20 rounded-2xl mb-4 text-[#0054a8] focus:outline-none focus:ring-2 focus:ring-emerald-400 transition-all">
-            <input type="password" id="confirm-password" placeholder="ยืนยันรหัสผ่านใหม่อีกครั้ง" class="w-full px-5 py-4 bg-white/60 border border-[#27aae1]/20 rounded-2xl mb-8 text-[#0054a8] focus:outline-none focus:ring-2 focus:ring-emerald-400 transition-all">
-            
-            <p id="password-change-error" class="text-rose-400 text-sm text-center mb-4 h-5 font-bold"></p>
-            <button id="force-change-password-btn" class="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-black py-4 rounded-2xl shadow-[0_0_20px_rgba(16,185,129,0.3)] transition-all hover:-translate-y-1">ยืนยันและเข้าสู่ระบบ</button>
+            <h3 class="text-2xl sm:text-3xl font-black text-[#0054a8] mb-2 text-center tracking-tight">อัปเดตรหัสผ่านใหม่</h3>
+            <p class="text-slate-600 text-sm text-center font-medium mb-7">เพื่อความปลอดภัย กรุณาตั้งรหัสผ่านใหม่ของคุณก่อนเข้าใช้งาน</p>
+
+            <div class="space-y-4">
+                <div>
+                    <label for="new-password" class="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-widest ml-1">รหัสผ่านใหม่</label>
+                    <input type="password" id="new-password" placeholder="รหัสผ่านใหม่ (4 ตัวอักษรขึ้นไป)" class="w-full px-5 py-3.5 bg-white/70 border border-[#27aae1]/30 rounded-2xl text-[#0054a8] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:bg-white transition-all font-medium shadow-inner">
+                </div>
+                <div>
+                    <label for="confirm-password" class="block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-widest ml-1">ยืนยันรหัสผ่านใหม่</label>
+                    <input type="password" id="confirm-password" placeholder="ยืนยันรหัสผ่านใหม่อีกครั้ง" class="w-full px-5 py-3.5 bg-white/70 border border-[#27aae1]/30 rounded-2xl text-[#0054a8] placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:bg-white transition-all font-medium shadow-inner">
+                </div>
+            </div>
+
+            <p id="password-change-error" class="text-rose-600 text-sm text-center mt-4 mb-2 min-h-[1.25rem] font-bold"></p>
+            <button type="button" id="force-change-password-btn" class="w-full bg-gradient-to-r from-indigo-500 to-cyan-500 hover:from-indigo-400 hover:to-cyan-400 text-white font-black py-4 px-4 rounded-2xl shadow-[0_0_20px_rgba(99,102,241,0.35)] hover:shadow-[0_0_30px_rgba(99,102,241,0.55)] transform hover:-translate-y-0.5 transition-all duration-300 mt-2">ยืนยันและเข้าสู่ระบบ</button>
+            <button type="button" id="cancel-force-change-btn" class="w-full mt-4 text-sm font-medium text-slate-500 hover:text-[#0054a8] transition-colors">← กลับไปหน้าเข้าสู่ระบบ</button>
         </div>
     </div>
 
