@@ -292,13 +292,13 @@ function renderWaterparkDashboardWidget(requests) {
                 </div>
             `;
         } else if (req.status === 'Pending_Head' && req.isT5Approval) {
-            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-sky-700 font-bold bg-sky-50 px-2 py-1.5 rounded border border-sky-200 inline-block w-full">⏳ รอผู้อนุมัติระดับ T5</span></div>`;
+            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-sky-700 font-bold bg-sky-50 px-2 py-1.5 rounded border border-sky-200 inline-block w-full">⏳ รอฝ่ายบุคคลอนุมัติ</span></div>`;
         } else if (req.status === 'Pending_Head' && req.isExecutiveApproval) {
-            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-sky-700 font-bold bg-sky-50 px-2 py-1.5 rounded border border-sky-200 inline-block w-full">⏳ รอผู้บริหารพิจารณา</span></div>`;
+            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-sky-700 font-bold bg-sky-50 px-2 py-1.5 rounded border border-sky-200 inline-block w-full">⏳ รอฝ่ายบุคคลอนุมัติ</span></div>`;
         } else if (req.status === 'Pending_Head') {
             actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-amber-700 font-bold bg-amber-50 px-2 py-1.5 rounded border border-amber-200 inline-block w-full">⏳ รอหัวหน้าพิจารณา</span></div>`;
         } else if (req.status === 'Pending_HR') {
-            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-orange-700 font-bold bg-orange-50 px-2 py-1.5 rounded border border-orange-200 inline-block w-full">⏳ รอฝ่ายบุคคล (HR) พิจารณา</span></div>`;
+            actionButtons = `<div class="text-center w-full"><span class="text-[10px] text-orange-700 font-bold bg-orange-50 px-2 py-1.5 rounded border border-orange-200 inline-block w-full">⏳ รอฝ่ายบุคคลอนุมัติ</span></div>`;
         }
 
         html += `

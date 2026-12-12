@@ -401,12 +401,12 @@ async function loadWaterparkApprovals() {
                 if (isAssignedHead || isDeptHead) canApprove = true;
             }
 
-            let statusBadge = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-orange-100 text-orange-800 border border-orange-200 whitespace-nowrap">รอ HR อนุมัติ</span>';
+            let statusBadge = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-orange-100 text-orange-800 border border-orange-200 whitespace-nowrap">รอฝ่ายบุคคลอนุมัติ</span>';
             if (req.status === 'Pending_Head') {
                 if (req.isT5Approval) {
-                    statusBadge = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">รอผู้อนุมัติระดับ T5</span>';
+                    statusBadge = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">รอฝ่ายบุคคลอนุมัติ</span>';
                 } else if (req.isExecutiveApproval) {
-                    statusBadge = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-sky-100 text-sky-700 border border-sky-200 whitespace-nowrap">รอผู้บริหารอนุมัติ</span>';
+                    statusBadge = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-sky-100 text-sky-700 border border-sky-200 whitespace-nowrap">รอฝ่ายบุคคลอนุมัติ</span>';
                 } else {
                     statusBadge = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-800 border border-yellow-200 whitespace-nowrap">รอหัวหน้า</span>';
                 }
@@ -428,14 +428,10 @@ async function loadWaterparkApprovals() {
                         <div class="flex justify-center">${returnBtn}</div>
                     </div>
                 `;
-            } else if (req.isT5Approval) {
-                actionButtons = `<span class="inline-block px-2.5 py-1 text-[10px] font-bold rounded-lg bg-slate-100 text-slate-500 border border-slate-200 whitespace-nowrap">รอผู้อนุมัติระดับ T5</span>`;
-            } else if (req.isExecutiveApproval) {
-                actionButtons = `<span class="inline-block px-2.5 py-1 text-[10px] font-bold rounded-lg bg-slate-100 text-slate-500 border border-slate-200 whitespace-nowrap">รอผู้บริหารอนุมัติ</span>`;
+            } else if (req.isT5Approval || req.isExecutiveApproval || req.status === 'Pending_HR') {
+                actionButtons = `<span class="inline-block px-2.5 py-1 text-[10px] font-bold rounded-lg bg-slate-100 text-slate-500 border border-slate-200 whitespace-nowrap">รอฝ่ายบุคคลอนุมัติ</span>`;
             } else if (req.status === 'Pending_Head') {
                 actionButtons = `<span class="inline-block px-2.5 py-1 text-[10px] font-bold rounded-lg bg-slate-100 text-slate-500 border border-slate-200 whitespace-nowrap">รอหัวหน้าอนุมัติ</span>`;
-            } else if (req.status === 'Pending_HR') {
-                actionButtons = `<span class="inline-block px-2.5 py-1 text-[10px] font-bold rounded-lg bg-slate-100 text-slate-500 border border-slate-200 whitespace-nowrap">รอ HR อนุมัติ</span>`;
             } else {
                 actionButtons = `<span class="text-[10px] text-slate-400">รอตามสเต็ป</span>`;
             }
@@ -2082,8 +2078,8 @@ async function openUnifiedUserProfileModal(username, defaultTab = 'uniform') {
                 const reqDate = new Date(b.createdAt).toLocaleDateString('th-TH');
                 
                 let statusHtml = '';
-                if (b.status === 'Pending_Head') statusHtml = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-800 border border-yellow-200">รอหัวหน้าอนุมัติ</span>';
-                else if (b.status === 'Pending_HR') statusHtml = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-orange-100 text-orange-800 border border-orange-200">รอ HR อนุมัติ</span>';
+                if (b.status === 'Pending_Head') statusHtml = (b.isT5Approval || b.isExecutiveApproval) ? '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-orange-100 text-orange-800 border border-orange-200">รอฝ่ายบุคคลอนุมัติ</span>' : '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-yellow-100 text-yellow-800 border border-yellow-200">รอหัวหน้าอนุมัติ</span>';
+                else if (b.status === 'Pending_HR') statusHtml = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-orange-100 text-orange-800 border border-orange-200">รอฝ่ายบุคคลอนุมัติ</span>';
                 else if (b.status === 'Approved') statusHtml = '<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-200">อนุมัติแล้ว</span>';
                 else if (b.status === 'Rejected') statusHtml = `<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-rose-100 text-rose-800 border border-rose-200">ไม่อนุมัติ</span>`;
                 else if (b.status === 'Cancelled') statusHtml = `<span class="px-2 py-1 text-[10px] font-bold rounded-lg bg-slate-100 text-slate-500 border border-slate-200">ยกเลิกแล้ว</span>`;

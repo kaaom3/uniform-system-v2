@@ -540,11 +540,9 @@ router.post('/book', async (req, res) => {
             isT5Approval
         } = await resolveBookingApprovers(tier, username, user.department);
 
-        const createdNote = isT5Approval
-            ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (รออนุมัติระดับ T5)'
-            : isExecutiveApproval
-                ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (รอผู้บริหารอนุมัติ)'
-                : 'พนักงานส่งคำขอจองสิทธิ์เข้าสวนน้ำ';
+        const createdNote = (isT5Approval || isExecutiveApproval)
+            ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (รอฝ่ายบุคคลอนุมัติ)'
+            : 'พนักงานส่งคำขอจองสิทธิ์เข้าสวนน้ำ';
 
         const bookingId = 'WP-' + Math.random().toString(36).substr(2, 8).toUpperCase();
         const booking = new WaterparkBooking({
@@ -752,11 +750,9 @@ router.put('/book/:id', async (req, res) => {
         booking.isT5Approval = isT5Approval;
         booking.rejectReason = '';
 
-        const updatedNote = isT5Approval
-            ? 'แก้ไขคำขอและส่งใหม่ (รออนุมัติระดับ T5)'
-            : isExecutiveApproval
-                ? 'แก้ไขคำขอและส่งใหม่ (รอผู้บริหารอนุมัติ)'
-                : 'พนักงานแก้ไขคำขอและส่งใหม่';
+        const updatedNote = (isT5Approval || isExecutiveApproval)
+            ? 'แก้ไขคำขอและส่งใหม่ (รอฝ่ายบุคคลอนุมัติ)'
+            : 'พนักงานแก้ไขคำขอและส่งใหม่';
 
         booking.approvalHistory.push({
             action: 'CREATED',
