@@ -1706,15 +1706,15 @@ function renderUsersTable() {
 
     const headerDiv = container.previousElementSibling?.previousElementSibling;
     if (headerDiv && !document.getElementById('btn-unlock-all')) {
-        const actionsContainer = headerDiv.querySelector('.flex.gap-2.w-full.sm\\:w-auto');
+        const actionsContainer = document.getElementById('import-users-btn')?.parentElement || headerDiv.querySelector('.flex');
         if (actionsContainer) {
             const bulkHtml = `
-            <div class="flex bg-slate-100 p-1 rounded-lg border border-slate-200 shadow-inner w-full sm:w-auto order-last sm:order-first">
-                <button id="btn-unlock-all" class="flex-1 sm:flex-none px-3 py-2 sm:py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-white hover:shadow-sm rounded-md transition-all whitespace-nowrap flex items-center justify-center gap-1">เปิดสิทธิ์แก้ญาติ</button>
-                <button id="btn-lock-all" class="flex-1 sm:flex-none px-3 py-2 sm:py-1.5 text-[11px] font-bold text-rose-700 hover:bg-white hover:shadow-sm rounded-md transition-all whitespace-nowrap ml-1 flex items-center justify-center gap-1">ปิดสิทธิ์</button>
+            <div class="inline-flex flex-wrap bg-slate-100 p-1 rounded-lg border border-slate-200 shadow-inner gap-1 shrink-0" title="ปลดล็อคให้เพิ่มรายชื่อญาติได้เกิน 8 คน">
+                <button id="btn-unlock-all" type="button" class="px-3 py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-white hover:shadow-sm rounded-md transition-all whitespace-nowrap flex items-center justify-center gap-1">ปลดล็อคญาติ (>8 คน)</button>
+                <button id="btn-lock-all" type="button" class="px-3 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-white hover:shadow-sm rounded-md transition-all whitespace-nowrap flex items-center justify-center gap-1">ล็อคที่ 8 คน</button>
             </div>`;
             actionsContainer.insertAdjacentHTML('afterbegin', bulkHtml);
-            document.getElementById('btn-unlock-all').addEventListener('click', () => handleBulkWaterparkReg(true)); 
+            document.getElementById('btn-unlock-all').addEventListener('click', () => handleBulkWaterparkReg(true));
             document.getElementById('btn-lock-all').addEventListener('click', () => handleBulkWaterparkReg(false));
         }
     }
@@ -1727,7 +1727,7 @@ function renderUsersTable() {
                 <th class="px-3 py-3 text-left">ชื่อ-สกุล</th>
                 <th class="px-3 py-3 text-left">แผนก</th>
                 <th class="px-3 py-3 text-center">ระดับสวนน้ำ</th>
-                <th class="px-3 py-3 text-center">สิทธิ์แก้ญาติ</th>
+                <th class="px-3 py-3 text-center">เพิ่มญาติ &gt;8 คน</th>
                 <th class="px-3 py-3 text-center">สิทธิ์อนุมัติ</th>
                 <th class="px-3 py-3 text-center">ระบบเบิกชุด</th>
                 <th class="px-3 py-3 text-center">สถานะ</th>
@@ -1789,22 +1789,31 @@ function renderUsersTable() {
 }
 
 function handleBulkWaterparkReg(isUnlock) {
-    const actionText = isUnlock ? 'เปิดสิทธิ์' : 'ปิดสิทธิ์';
-    showConfirmModal(`ยืนยันการ${actionText}ให้พนักงาน "ทุกคน" สามารถแก้ไข/ลบรายชื่อญาติได้ ใช่หรือไม่?`, async () => {
+    const actionText = isUnlock ? 'ปลดล็อคให้เพิ่มญาติเกิน 8 คน' : 'ล็อคโควต้าญาติที่ 8 คน';
+    showConfirmModal(`ยืนยันการ${actionText} สำหรับพนักงาน "ทุกคน" ใช่หรือไม่?`, async () => {
         const btn = isUnlock ? document.getElementById('btn-unlock-all') : document.getElementById('btn-lock-all');
-        const originalText = btn.innerHTML;
-        btn.innerHTML = '<div class="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin mx-auto"></div>'; 
-        btn.disabled = true;
+        const originalText = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.innerHTML = '<div class="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin mx-auto"></div>';
+            btn.disabled = true;
+        }
         try {
-            const usersToUpdate = AppState.allUsersData.filter(u => (u.waterparkRegUnlocked || false) !== isUnlock);
-            for (let u of usersToUpdate) {
-                const userData = { ...u, waterparkRegUnlocked: isUnlock };
-                await apiCall('/api/users', 'POST', { userData, adminUser: AppState.currentUser.username, originalUsername: u.username });
-            }
-            showNotification(`ดำเนินการ${actionText}สำเร็จ (อัปเดต ${usersToUpdate.length} บัญชี)`, 'success'); 
+            const res = await apiCall('/api/users/bulk-waterpark-reg', 'POST', {
+                isUnlock,
+                adminUser: AppState.currentUser.username
+            });
+            AppState.allUsersData.forEach(u => { u.waterparkRegUnlocked = !!isUnlock; });
+            renderUsersTable();
+            showNotification(`ดำเนินการ${actionText}สำเร็จ (อัปเดต ${res.modifiedCount || 0} บัญชี)`, 'success');
             refreshData();
-        } catch(e) { showNotification('เกิดข้อผิดพลาด: ' + e.message, 'error'); } 
-        finally { btn.innerHTML = originalText; btn.disabled = false; }
+        } catch (e) {
+            showNotification('เกิดข้อผิดพลาด: ' + e.message, 'error');
+        } finally {
+            if (btn) {
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            }
+        }
     });
 }
 

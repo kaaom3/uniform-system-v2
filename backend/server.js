@@ -364,6 +364,26 @@ app.post('/api/users', async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+app.post('/api/users/bulk-waterpark-reg', async (req, res) => {
+    try {
+        const { isUnlock, adminUser } = req.body;
+        const actor = await User.findOne({ username: adminUser }).lean();
+        if (!actor || actor.role !== 'admin') {
+            return res.status(403).json({ error: 'เฉพาะ Admin เท่านั้น' });
+        }
+        const unlocked = Boolean(isUnlock);
+        const result = await User.updateMany({}, { $set: { waterparkRegUnlocked: unlocked } });
+        await logAdminAction(
+            adminUser,
+            'User Management',
+            `${unlocked ? 'ปลดล็อคเพิ่มญาติ (>8 คน)' : 'ล็อคโควต้าญาติ (สูงสุด 8 คน)'} ให้พนักงานทั้งหมด (${result.modifiedCount || 0} บัญชี)`
+        );
+        res.json({ success: true, modifiedCount: result.modifiedCount || 0 });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // ==========================================
 // 🔴 API: พนักงานลาออก (จัดการพัสดุรายชิ้น)
 // ==========================================

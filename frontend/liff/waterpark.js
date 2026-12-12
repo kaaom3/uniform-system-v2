@@ -233,6 +233,9 @@ function applyBookingMenuAndHoursRules() {
         if (submitBtn) submitBtn.disabled = false;
     }
 
+    document.getElementById('wp-tabs-loading')?.classList.add('hidden');
+    document.getElementById('tabs-nav')?.classList.remove('hidden');
+
     checkUrgentDate();
 }
 
@@ -280,6 +283,8 @@ async function loadWaterparkDashboard() {
         if (typeof renderWaterparkTrackerWidget === 'function') renderWaterparkTrackerWidget();
 
     } catch (error) {
+        document.getElementById('wp-tabs-loading')?.classList.add('hidden');
+        document.getElementById('tabs-nav')?.classList.remove('hidden');
         showNotification(error.message, 'error');
     }
 }

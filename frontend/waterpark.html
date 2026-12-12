@@ -112,24 +112,28 @@
 
         <div id="wp-latest-status-container" class="hidden mb-6"></div>
 
-        <!-- Tab Navigation -->
-        <div class="flex overflow-x-auto hide-scrollbars border-b border-[#27aae1]/30 mb-6" id="tabs-nav">
-            <button id="nav-tab-booking" onclick="switchTab('tab-booking', this)" class="tab-btn active px-4 py-3 whitespace-nowrap flex items-center gap-2">
+        <!-- Tab Navigation (hidden until rules load to prevent tab flash) -->
+        <div class="hidden flex overflow-x-auto hide-scrollbars border-b border-[#27aae1]/30 mb-6" id="tabs-nav">
+            <button id="nav-tab-booking" onclick="switchTab('tab-booking', this)" class="tab-btn hidden px-4 py-3 whitespace-nowrap flex items-center gap-2">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
                 จองสิทธิ์เข้าสวนน้ำ
             </button>
-            <button id="nav-tab-relatives" onclick="switchTab('tab-relatives')" class="tab-btn hidden px-4 py-3 whitespace-nowrap flex items-center gap-2">
+            <button id="nav-tab-relatives" onclick="switchTab('tab-relatives', this)" class="tab-btn hidden px-4 py-3 whitespace-nowrap flex items-center gap-2">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
                 จัดการรายชื่อญาติ
             </button>
-            <button id="nav-tab-history" onclick="switchTab('tab-history', this)" class="tab-btn px-4 py-3 whitespace-nowrap flex items-center gap-2">
+            <button id="nav-tab-history" onclick="switchTab('tab-history', this)" class="tab-btn hidden px-4 py-3 whitespace-nowrap flex items-center gap-2">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                 ประวัติการจอง
             </button>
         </div>
 
+        <div id="wp-tabs-loading" class="bg-white/80 backdrop-blur-xl shadow-lg p-8 rounded-2xl border border-[#27aae1]/30 text-center text-sm font-bold text-[#0054a8] mb-6">
+            ⏳ กำลังโหลดข้อมูลเมนู...
+        </div>
+
         <!-- Tab 1: Booking -->
-        <div id="tab-booking" class="tab-content active space-y-6">
+        <div id="tab-booking" class="tab-content space-y-6">
             <div class="bg-white/80 backdrop-blur-xl shadow-lg p-6 sm:p-8 rounded-2xl shadow-sm border border-[#27aae1]/30">
                 <h3 class="text-lg font-bold text-[#0054a8] mb-6 border-b border-[#27aae1]/20 pb-4">ฟอร์มสร้างรายการจองสิทธิ์</h3>
 
