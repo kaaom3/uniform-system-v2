@@ -67,32 +67,47 @@ function openForceChangePasswordModal() {
     setTimeout(() => newPwd?.focus(), 150);
 }
 
+function triggerLoginCardShake() {
+    const card = document.getElementById('login-card');
+    if (!card) return;
+    card.classList.remove('shake-error');
+    void card.offsetWidth;
+    card.classList.add('shake-error');
+}
+
 async function handleLogin(e) {
     if (e && e.type === 'click') e.preventDefault();
     const loginBtn = document.getElementById('login-btn');
     const username = document.getElementById('username').value.trim();
     const password = document.getElementById('password').value.trim();
+    const loginErr = document.getElementById('login-error');
     
-    if (!username || !password) return document.getElementById('login-error').textContent = "กรุณากรอกข้อมูลให้ครบถ้วน";
+    if (!username || !password) {
+        if (loginErr) loginErr.textContent = "กรุณากรอกข้อมูลให้ครบถ้วน";
+        triggerLoginCardShake();
+        return;
+    }
 
     if (loginBtn.dataset.isProcessing === 'true') return;
     loginBtn.dataset.isProcessing = 'true';
+    if (loginErr) loginErr.textContent = '';
     showLoadingButton(loginBtn, true);
 
     try {
         const data = await apiCall('/api/auth/login', 'POST', { username, password });
         onLoginSuccess(data);
     } catch (error) {
-        showLoadingButton(loginBtn, false, 'เข้าสู่ระบบ');
+        showLoadingButton(loginBtn, false, '<span>เข้าสู่ระบบ</span><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>');
         loginBtn.dataset.isProcessing = 'false';
-        document.getElementById('login-error').textContent = error.message;
+        if (loginErr) loginErr.textContent = error.message;
+        triggerLoginCardShake();
     }
 }
 
 function onLoginSuccess(user) {
     const loginBtn = document.getElementById('login-btn');
     if (loginBtn) {
-        showLoadingButton(loginBtn, false, 'เข้าสู่ระบบ');
+        showLoadingButton(loginBtn, false, '<span>เข้าสู่ระบบ</span><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>');
         loginBtn.dataset.isProcessing = 'false';
     }
 
@@ -390,6 +405,16 @@ function renderWaterparkDashboardWidget(requests) {
 
 function setupEventListeners() {
     document.getElementById('login-btn')?.addEventListener('click', handleLogin);
+    document.getElementById('toggle-login-password')?.addEventListener('click', () => {
+        const pwdInput = document.getElementById('password');
+        const showIcon = document.getElementById('eye-icon-show');
+        const hideIcon = document.getElementById('eye-icon-hide');
+        if (!pwdInput) return;
+        const isPassword = pwdInput.type === 'password';
+        pwdInput.type = isPassword ? 'text' : 'password';
+        showIcon?.classList.toggle('hidden', isPassword);
+        hideIcon?.classList.toggle('hidden', !isPassword);
+    });
     const handleEnterPress = (e) => { if (e.key === 'Enter') handleLogin(); };
     document.getElementById('username')?.addEventListener('keyup', handleEnterPress);
     document.getElementById('password')?.addEventListener('keyup', handleEnterPress);

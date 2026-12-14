@@ -27,46 +27,87 @@
             }
         }
     </script>
-    <style> body { font-family: 'Sarabun', sans-serif; } </style>
+    <style>
+        body {
+            font-family: 'Sarabun', sans-serif;
+            background: linear-gradient(155deg, #dff4ff 0%, #f0f9ff 50%, #e7f6ff 82%, #fff8ec 100%);
+        }
+        .wave-track { display: flex; width: 200%; will-change: transform; }
+        .wave-track svg { width: 50%; height: 100%; flex-shrink: 0; }
+        .wave-slow { animation: waveSlide 18s linear infinite; }
+        .wave-fast { animation: waveSlideReverse 11s linear infinite; }
+        @keyframes waveSlide { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+        @keyframes waveSlideReverse { 0% { transform: translateX(-50%); } 100% { transform: translateX(0); } }
+        .card-enter { animation: cardReveal 0.65s cubic-bezier(0.22, 1, 0.36, 1) both; }
+        @keyframes cardReveal { 0% { opacity: 0; transform: translateY(22px) scale(0.96); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
+        .logo-float { animation: floatLogo 4s ease-in-out infinite; }
+        @keyframes floatLogo { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+        .vana-ribbon {
+            background: linear-gradient(90deg, #0054a8, #27aae1, #ee2a7b, #ff6900, #27aae1, #0054a8);
+            background-size: 250% 100%;
+            animation: ribbonFlow 7s linear infinite;
+        }
+        @keyframes ribbonFlow { 0% { background-position: 0% 50%; } 100% { background-position: 250% 50%; } }
+    </style>
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col items-center justify-center p-4">
+<body class="text-slate-800 min-h-screen flex flex-col items-center justify-center p-4 relative overflow-x-hidden">
+
+    <!-- Subtle Animated Waves Background -->
+    <div class="fixed inset-0 overflow-hidden pointer-events-none z-0">
+        <div class="absolute -top-20 -left-16 w-72 h-72 bg-vana-cyan/25 rounded-full filter blur-3xl"></div>
+        <div class="absolute top-12 -right-16 w-72 h-72 bg-vana-pink/20 rounded-full filter blur-3xl"></div>
+        <div class="absolute bottom-0 left-0 right-0 h-28 overflow-hidden opacity-80">
+            <div class="wave-track wave-slow absolute bottom-0 left-0 h-full opacity-35">
+                <svg viewBox="0 0 1440 200" preserveAspectRatio="none"><path fill="#0054a8" d="M0,96 C240,165 480,35 720,96 C960,157 1200,45 1440,96 L1440,200 L0,200 Z"/></svg>
+                <svg viewBox="0 0 1440 200" preserveAspectRatio="none"><path fill="#0054a8" d="M0,96 C240,165 480,35 720,96 C960,157 1200,45 1440,96 L1440,200 L0,200 Z"/></svg>
+            </div>
+            <div class="wave-track wave-fast absolute bottom-0 left-0 h-[72%] opacity-55">
+                <svg viewBox="0 0 1440 200" preserveAspectRatio="none"><path fill="#27aae1" d="M0,115 C320,55 520,175 720,115 C920,55 1120,175 1440,115 L1440,200 L0,200 Z"/></svg>
+                <svg viewBox="0 0 1440 200" preserveAspectRatio="none"><path fill="#27aae1" d="M0,115 C320,55 520,175 720,115 C920,55 1120,175 1440,115 L1440,200 L0,200 Z"/></svg>
+            </div>
+        </div>
+    </div>
 
     <!-- Loading State -->
-    <div id="liff-loading" class="flex flex-col items-center justify-center">
-        <div class="animate-spin rounded-full h-12 w-12 border-b-4 border-vana-blue mb-4"></div>
-        <p class="text-sm font-bold text-slate-500 animate-pulse">กำลังโหลดระบบ...</p>
+    <div id="liff-loading" class="relative z-10 flex flex-col items-center justify-center bg-white/85 backdrop-blur-xl px-8 py-7 rounded-3xl shadow-xl border border-white/80">
+        <div class="relative w-12 h-12 mb-3">
+            <div class="absolute inset-0 rounded-full border-4 border-sky-100"></div>
+            <div class="absolute inset-0 rounded-full border-4 border-t-vana-blue border-r-vana-cyan border-b-transparent border-l-transparent animate-spin"></div>
+        </div>
+        <p class="text-sm font-bold text-[#0054a8] animate-pulse">กำลังเชื่อมต่อบัญชี LINE...</p>
     </div>
 
     <!-- Bind Account Form (Hidden by default) -->
-    <div id="bind-form-container" class="hidden w-full max-w-sm bg-white p-6 rounded-3xl shadow-xl border border-slate-100">
-        <div class="text-center mb-6">
-            <div class="w-16 h-16 bg-vana-blue rounded-2xl mx-auto flex items-center justify-center mb-4 shadow-lg shadow-vana-blue/30">
-                <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"></path>
-                </svg>
+    <div id="bind-form-container" class="hidden card-enter relative z-10 w-full max-w-sm bg-white/90 backdrop-blur-2xl rounded-[2rem] shadow-[0_24px_60px_-15px_rgba(0,84,168,0.24)] border border-white/80 overflow-hidden">
+        <div class="h-1.5 w-full vana-ribbon"></div>
+        <div class="p-7">
+            <div class="text-center mb-6">
+                <div class="logo-float inline-flex bg-gradient-to-br from-white via-sky-50 to-cyan-50 p-3 rounded-2xl mx-auto items-center justify-center mb-4 shadow-md border border-cyan-200/70">
+                    <img src="https://img2.pic.in.th/pic/logo-resize.webp" alt="Vana Nava Logo" class="h-12 drop-shadow-sm">
+                </div>
+                <h2 class="text-2xl font-black text-[#0054a8] tracking-tight">ยืนยันตัวตนพนักงาน</h2>
+                <p class="text-xs text-slate-500 mt-1 font-medium">กรุณาล็อกอินด้วยรหัสพนักงานของคุณเพื่อผูกบัญชี LINE (ทำเพียงครั้งแรกครั้งเดียว)</p>
             </div>
-            <h2 class="text-xl font-black text-slate-800">ยืนยันตัวตนพนักงาน</h2>
-            <p class="text-xs text-slate-500 mt-1">กรุณาล็อกอินด้วยรหัสพนักงานของคุณเพื่อผูกบัญชี LINE (ทำเพียงครั้งแรกครั้งเดียว)</p>
-        </div>
 
-        <form id="bind-form" class="space-y-4">
-            <div>
-                <label class="block text-xs font-bold text-slate-500 uppercase mb-1">รหัสพนักงาน</label>
-                <input type="text" id="bind-username" class="w-full bg-slate-50 border border-slate-200 text-slate-800 text-sm rounded-xl focus:ring-2 focus:ring-vana-blue focus:border-transparent block px-4 py-3 outline-none transition-all font-medium" placeholder="เช่น 660001" required>
-            </div>
-            <div>
-                <label class="block text-xs font-bold text-slate-500 uppercase mb-1">รหัสผ่าน</label>
-                <input type="password" id="bind-password" class="w-full bg-slate-50 border border-slate-200 text-slate-800 text-sm rounded-xl focus:ring-2 focus:ring-vana-blue focus:border-transparent block px-4 py-3 outline-none transition-all font-medium" placeholder="••••••••" required>
-            </div>
-            
-            <button type="submit" id="bind-btn" class="w-full bg-gradient-to-r from-vana-blue to-vana-cyan hover:from-blue-700 hover:to-cyan-500 text-white font-black py-3.5 rounded-xl shadow-lg shadow-vana-blue/30 transition-all transform hover:-translate-y-0.5 active:translate-y-0 mt-6 flex justify-center items-center gap-2">
-                ผูกบัญชีและเข้าสู่ระบบ
-            </button>
-        </form>
+            <form id="bind-form" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5 ml-1">รหัสพนักงาน</label>
+                    <input type="text" id="bind-username" class="w-full bg-sky-50/60 border border-sky-200 text-[#0054a8] text-sm rounded-2xl focus:ring-4 focus:ring-vana-cyan/20 focus:border-vana-cyan focus:bg-white block px-4 py-3 outline-none transition-all font-semibold" placeholder="เช่น 660001" required>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5 ml-1">รหัสผ่าน</label>
+                    <input type="password" id="bind-password" class="w-full bg-sky-50/60 border border-sky-200 text-[#0054a8] text-sm rounded-2xl focus:ring-4 focus:ring-vana-cyan/20 focus:border-vana-cyan focus:bg-white block px-4 py-3 outline-none transition-all font-semibold" placeholder="••••••••" required>
+                </div>
+                
+                <button type="submit" id="bind-btn" class="w-full bg-gradient-to-r from-[#0054a8] via-[#1385cc] to-[#27aae1] hover:from-[#00448a] hover:to-[#1d9bd1] text-white font-black py-3.5 rounded-2xl shadow-lg shadow-vana-blue/30 transition-all transform hover:-translate-y-0.5 active:scale-[0.985] mt-4 flex justify-center items-center gap-2">
+                    ผูกบัญชีและเข้าสู่ระบบ
+                </button>
+            </form>
+        </div>
     </div>
 
     <!-- Error Message -->
-    <div id="error-message" class="hidden text-center p-4 bg-rose-50 border border-rose-200 rounded-2xl max-w-sm w-full">
+    <div id="error-message" class="hidden relative z-10 mt-4 text-center p-4 bg-rose-50/95 backdrop-blur border border-rose-200 rounded-2xl max-w-sm w-full shadow-md">
         <p class="text-sm font-bold text-rose-600" id="error-text">เกิดข้อผิดพลาด</p>
     </div>
 
