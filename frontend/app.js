@@ -75,6 +75,184 @@ function triggerLoginCardShake() {
     card.classList.add('shake-error');
 }
 
+let pwdOrbRunTimer = null;
+
+function updatePasswordGlowBar() {
+    const pwdInput = document.getElementById('password');
+    const bar = document.getElementById('pwd-glow-bar');
+    const hint = document.getElementById('pwd-status-hint');
+    if (!pwdInput || !bar) return;
+    if (bar.classList.contains('is-scanning') || bar.classList.contains('is-success') || bar.classList.contains('is-error')) return;
+
+    const len = pwdInput.value.length;
+    const pct = Math.min(100, Math.round((len / 8) * 100));
+    bar.style.width = `${pct}%`;
+    if (hint) {
+        if (len === 0) {
+            hint.textContent = '';
+            hint.className = 'text-[11px] font-bold mt-1.5 ml-1 min-h-[1rem] text-slate-400 transition-colors duration-200';
+        } else if (len < 4) {
+            hint.textContent = 'กำลังกรอกรหัสผ่าน...';
+            hint.className = 'text-[11px] font-bold mt-1.5 ml-1 min-h-[1rem] text-sky-600 transition-colors duration-200';
+        } else {
+            hint.textContent = 'พร้อมเข้าสู่ระบบ';
+            hint.className = 'text-[11px] font-bold mt-1.5 ml-1 min-h-[1rem] text-emerald-600 transition-colors duration-200';
+        }
+    }
+}
+
+function resetPasswordOrbAnimation() {
+    if (pwdOrbRunTimer) { clearTimeout(pwdOrbRunTimer); pwdOrbRunTimer = null; }
+    const pwdInput = document.getElementById('password');
+    const toggleBtn = document.getElementById('toggle-login-password');
+    const stage = document.getElementById('pwd-anim-stage');
+    const dotsLayer = document.getElementById('pwd-dots-layer');
+    const orb = document.getElementById('pwd-orb');
+    const bar = document.getElementById('pwd-glow-bar');
+    const hint = document.getElementById('pwd-status-hint');
+    const loginBtn = document.getElementById('login-btn');
+
+    if (pwdInput) {
+        pwdInput.classList.remove('text-transparent', 'caret-transparent');
+        pwdInput.readOnly = false;
+    }
+    if (toggleBtn) toggleBtn.classList.remove('opacity-40', 'pointer-events-none');
+    if (stage) stage.classList.add('hidden');
+    if (dotsLayer) dotsLayer.innerHTML = '';
+    if (orb) orb.className = 'pwd-orb';
+    if (bar) bar.classList.remove('is-scanning', 'is-success', 'is-error');
+    if (loginBtn) {
+        loginBtn.classList.remove('from-emerald-500', 'via-emerald-500', 'to-teal-500');
+        loginBtn.classList.add('from-[#0054a8]', 'via-[#1385cc]', 'to-[#27aae1]');
+    }
+    if (hint) {
+        hint.textContent = '';
+        hint.className = 'text-[11px] font-bold mt-1.5 ml-1 min-h-[1rem] text-slate-400 transition-colors duration-200';
+    }
+    updatePasswordGlowBar();
+}
+
+function startPasswordOrbAnimation(pwdLength) {
+    const pwdInput = document.getElementById('password');
+    const toggleBtn = document.getElementById('toggle-login-password');
+    const stage = document.getElementById('pwd-anim-stage');
+    const dotsLayer = document.getElementById('pwd-dots-layer');
+    const orb = document.getElementById('pwd-orb');
+    const bar = document.getElementById('pwd-glow-bar');
+    const hint = document.getElementById('pwd-status-hint');
+    if (!pwdInput || !stage || !dotsLayer || !orb) return;
+
+    if (pwdOrbRunTimer) { clearTimeout(pwdOrbRunTimer); pwdOrbRunTimer = null; }
+    pwdInput.classList.add('text-transparent', 'caret-transparent');
+    pwdInput.readOnly = true;
+    if (toggleBtn) toggleBtn.classList.add('opacity-40', 'pointer-events-none');
+
+    const count = Math.min(Math.max(pwdLength || 6, 4), 14);
+    dotsLayer.innerHTML = '';
+    const dotEls = [];
+    for (let i = 0; i < count; i++) {
+        const dot = document.createElement('span');
+        dot.className = 'pwd-dot';
+        dot.style.left = `${10 + i * 11}px`;
+        dotsLayer.appendChild(dot);
+        dotEls.push(dot);
+    }
+
+    orb.className = 'pwd-orb';
+    stage.classList.remove('hidden');
+
+    if (bar) {
+        bar.classList.remove('is-success', 'is-error');
+        bar.classList.add('is-scanning');
+    }
+    if (hint) {
+        hint.textContent = 'กำลังตรวจสอบรหัสผ่าน...';
+        hint.className = 'text-[11px] font-bold mt-1.5 ml-1 min-h-[1rem] text-vana-cyan transition-colors duration-200';
+    }
+
+    // Converge all password dots toward center -> transform into gliding glowing orb
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            dotEls.forEach((dot, idx) => {
+                dot.style.transitionDelay = `${Math.min(idx * 16, 120)}ms`;
+                dot.classList.add('converged');
+            });
+            pwdOrbRunTimer = setTimeout(() => {
+                orb.classList.add('is-running');
+            }, 240);
+        });
+    });
+}
+
+function finishPasswordOrbSuccess() {
+    return new Promise((resolve) => {
+        if (pwdOrbRunTimer) { clearTimeout(pwdOrbRunTimer); pwdOrbRunTimer = null; }
+        const orb = document.getElementById('pwd-orb');
+        const bar = document.getElementById('pwd-glow-bar');
+        const hint = document.getElementById('pwd-status-hint');
+        const loginBtn = document.getElementById('login-btn');
+
+        if (orb) {
+            orb.classList.remove('is-running', 'is-error');
+            orb.classList.add('is-success');
+        }
+        if (bar) {
+            bar.classList.remove('is-scanning', 'is-error');
+            bar.classList.add('is-success');
+        }
+        if (hint) {
+            hint.textContent = '✓ ยืนยันตัวตนสำเร็จ กำลังเข้าสู่ระบบ...';
+            hint.className = 'text-[11px] font-bold mt-1.5 ml-1 min-h-[1rem] text-emerald-600 transition-colors duration-200';
+        }
+        if (loginBtn) {
+            loginBtn.classList.remove('from-[#0054a8]', 'via-[#1385cc]', 'to-[#27aae1]');
+            loginBtn.classList.add('from-emerald-500', 'via-emerald-500', 'to-teal-500');
+            loginBtn.innerHTML = '<span>✓ เข้าสู่ระบบสำเร็จ</span>';
+        }
+        setTimeout(() => {
+            resetPasswordOrbAnimation();
+            resolve();
+        }, 520);
+    });
+}
+
+function finishPasswordOrbError() {
+    return new Promise((resolve) => {
+        if (pwdOrbRunTimer) { clearTimeout(pwdOrbRunTimer); pwdOrbRunTimer = null; }
+        const orb = document.getElementById('pwd-orb');
+        const bar = document.getElementById('pwd-glow-bar');
+        const dotsLayer = document.getElementById('pwd-dots-layer');
+        const hint = document.getElementById('pwd-status-hint');
+
+        if (orb) {
+            orb.classList.remove('is-running', 'is-success');
+            orb.classList.add('is-error');
+        }
+        if (bar) {
+            bar.classList.remove('is-scanning', 'is-success');
+            bar.classList.add('is-error');
+        }
+        if (hint) {
+            hint.textContent = '';
+        }
+        triggerLoginCardShake();
+
+        setTimeout(() => {
+            if (orb) orb.className = 'pwd-orb';
+            if (dotsLayer) {
+                dotsLayer.querySelectorAll('.pwd-dot').forEach(dot => {
+                    dot.style.transitionDelay = '0ms';
+                    dot.classList.remove('converged');
+                });
+            }
+            setTimeout(() => {
+                resetPasswordOrbAnimation();
+                resolve();
+            }, 240);
+        }, 320);
+    });
+}
+
 async function handleLogin(e) {
     if (e && e.type === 'click') e.preventDefault();
     const loginBtn = document.getElementById('login-btn');
@@ -93,14 +271,24 @@ async function handleLogin(e) {
     if (loginErr) loginErr.textContent = '';
     showLoadingButton(loginBtn, true);
 
+    const animStartedAt = Date.now();
+    startPasswordOrbAnimation(password.length);
+
     try {
         const data = await apiCall('/api/auth/login', 'POST', { username, password });
+        const elapsed = Date.now() - animStartedAt;
+        const minWait = Math.max(0, 720 - elapsed);
+        if (minWait > 0) await new Promise(r => setTimeout(r, minWait));
+        await finishPasswordOrbSuccess();
         onLoginSuccess(data);
     } catch (error) {
+        const elapsed = Date.now() - animStartedAt;
+        const minWait = Math.max(0, 560 - elapsed);
+        if (minWait > 0) await new Promise(r => setTimeout(r, minWait));
+        await finishPasswordOrbError();
         showLoadingButton(loginBtn, false, '<span>เข้าสู่ระบบ</span><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>');
         loginBtn.dataset.isProcessing = 'false';
         if (loginErr) loginErr.textContent = error.message;
-        triggerLoginCardShake();
     }
 }
 
@@ -204,6 +392,7 @@ function handleLogout() {
     document.getElementById('login-view').classList.remove('hidden');
     document.getElementById('username').value = '';
     document.getElementById('password').value = '';
+    resetPasswordOrbAnimation();
     if (document.getElementById('login-error')) document.getElementById('login-error').textContent = '';
     if (document.getElementById('forgot-password-error')) document.getElementById('forgot-password-error').textContent = '';
     
@@ -418,6 +607,7 @@ function setupEventListeners() {
     const handleEnterPress = (e) => { if (e.key === 'Enter') handleLogin(); };
     document.getElementById('username')?.addEventListener('keyup', handleEnterPress);
     document.getElementById('password')?.addEventListener('keyup', handleEnterPress);
+    document.getElementById('password')?.addEventListener('input', updatePasswordGlowBar);
     document.getElementById('portal-logout-btn')?.addEventListener('click', handleLogout);
     document.getElementById('show-forgot-password-options')?.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('login-view').classList.add('hidden'); document.getElementById('forgot-password-view').classList.remove('hidden'); });
     document.getElementById('back-to-login-link')?.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('forgot-password-view').classList.add('hidden'); document.getElementById('login-view').classList.remove('hidden'); });

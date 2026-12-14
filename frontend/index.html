@@ -183,6 +183,123 @@
             40%, 60% { transform: translateX(6px); }
         }
 
+        /* Password Converge & Running Energy Orb Animation */
+        .pwd-dot {
+            position: absolute;
+            top: 50%;
+            width: 8px;
+            height: 8px;
+            border-radius: 9999px;
+            background: #0054a8;
+            transform: translate(-50%, -50%) scale(1);
+            transition: left 0.3s cubic-bezier(0.34, 1.4, 0.64, 1),
+                        transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+                        opacity 0.22s ease,
+                        background-color 0.25s ease,
+                        box-shadow 0.25s ease;
+            will-change: left, transform, opacity;
+        }
+        .pwd-dot.converged {
+            left: 50% !important;
+            background: #27aae1;
+            box-shadow: 0 0 10px 2px rgba(39, 170, 225, 0.65);
+            transform: translate(-50%, -50%) scale(0.7);
+            opacity: 0;
+        }
+        .pwd-orb {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 12px;
+            height: 12px;
+            border-radius: 9999px;
+            transform: translate(-50%, -50%) scale(0);
+            opacity: 0;
+            background: radial-gradient(circle at 35% 35%, #ffffff 0%, #38bdf8 45%, #0054a8 100%);
+            box-shadow: 0 0 16px 6px rgba(39, 170, 225, 0.6), 0 0 32px 12px rgba(39, 170, 225, 0.28);
+            transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
+                        opacity 0.22s ease,
+                        left 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+                        background 0.28s ease,
+                        box-shadow 0.28s ease;
+            will-change: left, transform, opacity;
+        }
+        .pwd-orb::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 44px;
+            height: 6px;
+            border-radius: 9999px;
+            transform: translate(-50%, -50%);
+            background: radial-gradient(ellipse at center, rgba(39, 170, 225, 0.55), transparent 72%);
+            filter: blur(3px);
+            opacity: 0;
+            transition: opacity 0.25s ease;
+        }
+        .pwd-orb.is-running {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1);
+            animation: pwdOrbRun 0.85s ease-in-out infinite;
+        }
+        .pwd-orb.is-running::after {
+            opacity: 1;
+        }
+        @keyframes pwdOrbRun {
+            0%   { left: 14%; transform: translate(-50%, -50%) scale(0.95); }
+            50%  { left: 86%; transform: translate(-50%, -50%) scale(1.18); }
+            100% { left: 14%; transform: translate(-50%, -50%) scale(0.95); }
+        }
+        .pwd-orb.is-success {
+            animation: pwdOrbSuccessPulse 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+            opacity: 1;
+            left: 50% !important;
+            background: radial-gradient(circle at 35% 35%, #ecfdf5 0%, #34d399 45%, #10b981 100%);
+            box-shadow: 0 0 20px 8px rgba(16, 185, 129, 0.7), 0 0 42px 16px rgba(16, 185, 129, 0.32);
+        }
+        @keyframes pwdOrbSuccessPulse {
+            0%   { transform: translate(-50%, -50%) scale(0.85); }
+            55%  { transform: translate(-50%, -50%) scale(1.4); }
+            100% { transform: translate(-50%, -50%) scale(1.15); }
+        }
+        .pwd-orb.is-error {
+            animation: none;
+            opacity: 1;
+            left: 50% !important;
+            transform: translate(-50%, -50%) scale(1.25);
+            background: radial-gradient(circle at 35% 35%, #fff1f2 0%, #fb7185 45%, #f43f5e 100%);
+            box-shadow: 0 0 20px 8px rgba(244, 63, 94, 0.65), 0 0 38px 14px rgba(244, 63, 94, 0.28);
+        }
+
+        /* Glowing Bottom Energy Line on Password Box */
+        .pwd-glow-bar {
+            transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease, box-shadow 0.3s ease, opacity 0.25s ease;
+        }
+        .pwd-glow-bar.is-scanning {
+            width: 100% !important;
+            background: linear-gradient(90deg, transparent 0%, #0054a8 25%, #27aae1 50%, #34d399 75%, transparent 100%);
+            background-size: 200% 100%;
+            box-shadow: 0 0 12px rgba(39, 170, 225, 0.75);
+            animation: pwdBarScan 0.85s linear infinite;
+        }
+        @keyframes pwdBarScan {
+            0%   { background-position: 200% 0; }
+            100% { background-position: -200% 0; }
+        }
+        .pwd-glow-bar.is-success {
+            width: 100% !important;
+            animation: none;
+            background: linear-gradient(90deg, #10b981, #34d399, #10b981);
+            box-shadow: 0 0 14px rgba(16, 185, 129, 0.85);
+        }
+        .pwd-glow-bar.is-error {
+            width: 100% !important;
+            animation: none;
+            background: linear-gradient(90deg, #f43f5e, #fb7185, #f43f5e);
+            box-shadow: 0 0 14px rgba(244, 63, 94, 0.8);
+        }
+
         @media (prefers-reduced-motion: reduce) {
             .wave-slow, .wave-mid, .wave-fast, .bubble, .logo-float,
             .logo-ripple::before, .logo-ripple::after, .vana-ribbon,
@@ -274,16 +391,26 @@
                             <label for="password" class="block text-xs font-bold text-slate-600 tracking-wider group-focus-within:text-[#0054a8] transition-colors">รหัสผ่าน</label>
                             <a href="#" id="show-forgot-password-options" class="text-xs font-bold text-[#0054a8] hover:text-vana-pink transition-colors underline-offset-2 hover:underline">ลืมรหัสผ่าน?</a>
                         </div>
-                        <div class="relative">
-                            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-vana-cyan transition-colors pointer-events-none">
+                        <div id="pwd-field-wrap" class="relative rounded-2xl overflow-hidden">
+                            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-vana-cyan transition-colors pointer-events-none z-10">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
                             </span>
                             <input type="password" id="password" autocomplete="current-password" placeholder="กรอกรหัสผ่าน (Password)" class="w-full pl-12 pr-12 py-3.5 bg-sky-50/60 border border-sky-200/90 rounded-2xl text-[#0054a8] placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-vana-cyan/20 focus:border-vana-cyan focus:bg-white transition-all duration-200 font-semibold shadow-inner">
-                            <button type="button" id="toggle-login-password" aria-label="แสดงหรือซ่อนรหัสผ่าน" class="absolute right-3.5 top-1/2 -translate-y-1/2 p-1.5 rounded-xl text-slate-400 hover:text-[#0054a8] hover:bg-sky-100/70 transition-colors">
+                            <!-- Password Converge & Running Orb Stage -->
+                            <div id="pwd-anim-stage" class="hidden pointer-events-none absolute inset-y-0 left-11 right-11 overflow-hidden z-20">
+                                <div id="pwd-dots-layer" class="relative w-full h-full"></div>
+                                <span id="pwd-orb" class="pwd-orb"></span>
+                            </div>
+                            <button type="button" id="toggle-login-password" aria-label="แสดงหรือซ่อนรหัสผ่าน" class="absolute right-3.5 top-1/2 -translate-y-1/2 p-1.5 rounded-xl text-slate-400 hover:text-[#0054a8] hover:bg-sky-100/70 transition-colors z-30">
                                 <svg id="eye-icon-show" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
                                 <svg id="eye-icon-hide" class="w-5 h-5 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"></path></svg>
                             </button>
+                            <!-- Glowing Bottom Progress Line -->
+                            <div class="pointer-events-none absolute bottom-0 left-3 right-3 h-[3px] rounded-full bg-transparent overflow-hidden z-20">
+                                <div id="pwd-glow-bar" class="pwd-glow-bar h-full w-0 rounded-full bg-gradient-to-r from-[#0054a8] via-[#27aae1] to-emerald-400"></div>
+                            </div>
                         </div>
+                        <p id="pwd-status-hint" class="text-[11px] font-bold mt-1.5 ml-1 min-h-[1rem] text-slate-400 transition-colors duration-200"></p>
                     </div>
                 </div>
 
