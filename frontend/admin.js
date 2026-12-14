@@ -241,6 +241,12 @@ function checkAdminSession() {
 
 async function loadAdminData() {
     try {
+        // โหลดการตั้งค่าเมนู/เวลาทันทีแบบขนาน (ไม่ต้องรอโหลดข้อมูลชุดใหญ่)
+        if (AppState.currentUser.role === 'admin') {
+            hydrateSystemSettingsFromCache();
+            loadSystemSettings();
+        }
+
         const users = await apiCall('/api/users');
         onUsersReceived(users);
 
@@ -265,7 +271,6 @@ async function loadAdminData() {
             initImportRequestsUI();
             
             await loadStockReport();
-            await loadSystemSettings();
         }
         loadWaterparkApprovals();
     } catch (error) { 
@@ -3576,20 +3581,125 @@ function exportStockReportCSV() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// Attach listener when DOM loads or script runs
-async function loadSystemSettings() {
-    try {
-        const s = await apiCall('/api/settings');
-        if (document.getElementById('setting-uniform-enabled')) document.getElementById('setting-uniform-enabled').checked = s.uniformMenuEnabled === true;
-        if (document.getElementById('setting-wp-booking-enabled')) document.getElementById('setting-wp-booking-enabled').checked = s.wpBookingEnabled !== false;
-        if (document.getElementById('setting-wp-relatives-enabled')) document.getElementById('setting-wp-relatives-enabled').checked = s.wpRelativesEnabled !== false;
-        if (document.getElementById('setting-wp-history-enabled')) document.getElementById('setting-wp-history-enabled').checked = s.wpHistoryEnabled !== false;
-        if (document.getElementById('setting-booking-hours-enabled')) document.getElementById('setting-booking-hours-enabled').checked = s.bookingHoursEnabled !== false;
-        if (document.getElementById('setting-booking-open-time')) document.getElementById('setting-booking-open-time').value = s.bookingOpenTime || '08:00';
-        if (document.getElementById('setting-booking-close-time')) document.getElementById('setting-booking-close-time').value = s.bookingCloseTime || '17:00';
-    } catch (e) {
-        console.warn('Error loading system settings:', e);
+let settingsState = {
+    hydrated: false,
+    isDirty: false,
+    inFlightPromise: null
+};
+
+function updateSettingToggleBadges() {
+    const ids = [
+        'setting-uniform-enabled',
+        'setting-wp-booking-enabled',
+        'setting-wp-relatives-enabled',
+        'setting-wp-history-enabled',
+        'setting-booking-hours-enabled'
+    ];
+    ids.forEach(id => {
+        const input = document.getElementById(id);
+        const badge = document.querySelector(`[data-setting-badge="${id}"]`);
+        if (!input || !badge) return;
+        if (input.checked) {
+            badge.textContent = 'เปิด';
+            badge.className = 'px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200';
+        } else {
+            badge.textContent = 'ปิด';
+            badge.className = 'px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200';
+        }
+    });
+}
+
+function setSettingsSyncStatus(mode, text) {
+    const el = document.getElementById('settings-sync-status');
+    if (!el) return;
+    if (mode === 'loading') {
+        el.className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-700 shrink-0';
+        el.innerHTML = `<span class="w-3 h-3 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></span><span>${text || 'กำลังโหลดค่าตั้งค่าล่าสุด...'}</span>`;
+    } else if (mode === 'dirty') {
+        el.className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-700 shrink-0';
+        el.innerHTML = `<span>✏️</span><span>${text || 'มีการแก้ไข (ยังไม่ได้บันทึก)'}</span>`;
+    } else if (mode === 'error') {
+        el.className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 shrink-0';
+        el.innerHTML = `<span>⚠️</span><span>${text || 'โหลดข้อมูลไม่สำเร็จ'}</span>`;
+    } else {
+        el.className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700 shrink-0';
+        el.innerHTML = `<span>✅</span><span>${text || 'ซิงก์ข้อมูลล่าสุดแล้ว'}</span>`;
     }
+}
+
+function setSettingsInteractive(enabled) {
+    const grid = document.getElementById('settings-cards-grid');
+    const saveBtn = document.getElementById('save-settings-btn');
+    if (grid) {
+        grid.classList.toggle('opacity-50', !enabled);
+        grid.classList.toggle('pointer-events-none', !enabled);
+    }
+    if (saveBtn) saveBtn.disabled = !enabled;
+}
+
+function applySystemSettingsToUI(s) {
+    if (!s) return;
+    if (document.getElementById('setting-uniform-enabled')) document.getElementById('setting-uniform-enabled').checked = s.uniformMenuEnabled === true;
+    if (document.getElementById('setting-wp-booking-enabled')) document.getElementById('setting-wp-booking-enabled').checked = s.wpBookingEnabled !== false;
+    if (document.getElementById('setting-wp-relatives-enabled')) document.getElementById('setting-wp-relatives-enabled').checked = s.wpRelativesEnabled !== false;
+    if (document.getElementById('setting-wp-history-enabled')) document.getElementById('setting-wp-history-enabled').checked = s.wpHistoryEnabled !== false;
+    if (document.getElementById('setting-booking-hours-enabled')) document.getElementById('setting-booking-hours-enabled').checked = s.bookingHoursEnabled !== false;
+    if (document.getElementById('setting-booking-open-time')) document.getElementById('setting-booking-open-time').value = s.bookingOpenTime || '08:00';
+    if (document.getElementById('setting-booking-close-time')) document.getElementById('setting-booking-close-time').value = s.bookingCloseTime || '17:00';
+    updateSettingToggleBadges();
+    settingsState.hydrated = true;
+    setSettingsInteractive(true);
+}
+
+function hydrateSystemSettingsFromCache() {
+    if (settingsState.hydrated) return;
+    try {
+        const cached = sessionStorage.getItem('cachedSystemSettings');
+        if (cached) {
+            applySystemSettingsToUI(JSON.parse(cached));
+            setSettingsSyncStatus('loading', 'กำลังตรวจสอบค่าล่าสุด...');
+        }
+    } catch (_) {}
+}
+
+// โหลดการตั้งค่าทันทีโดยไม่ติดคิวโหลดตารางอื่น และไม่ทับค่าที่ Admin กำลังแก้ไข
+async function loadSystemSettings(forceOverwrite = false) {
+    hydrateSystemSettingsFromCache();
+
+    if (settingsState.inFlightPromise) {
+        return settingsState.inFlightPromise;
+    }
+
+    if (!settingsState.hydrated) {
+        setSettingsInteractive(false);
+        setSettingsSyncStatus('loading', 'กำลังโหลดค่าตั้งค่าล่าสุด...');
+    } else if (!settingsState.isDirty) {
+        setSettingsSyncStatus('loading', 'กำลังอัปเดตค่าล่าสุด...');
+    }
+
+    settingsState.inFlightPromise = (async () => {
+        try {
+            const s = await apiCall('/api/settings');
+            try { sessionStorage.setItem('cachedSystemSettings', JSON.stringify(s)); } catch (_) {}
+            if (forceOverwrite || !settingsState.isDirty) {
+                applySystemSettingsToUI(s);
+                settingsState.isDirty = false;
+                const timeText = s.serverTime?.timeStr ? ` (${s.serverTime.timeStr} น.)` : '';
+                setSettingsSyncStatus('ready', `โหลดค่าล่าสุดแล้ว${timeText}`);
+            }
+        } catch (e) {
+            console.warn('Error loading system settings:', e);
+            if (!settingsState.hydrated) {
+                setSettingsInteractive(true);
+                updateSettingToggleBadges();
+            }
+            setSettingsSyncStatus('error', 'โหลดค่าตั้งค่าไม่สำเร็จ');
+        } finally {
+            settingsState.inFlightPromise = null;
+        }
+    })();
+
+    return settingsState.inFlightPromise;
 }
 
 function bindStockReportAndSettingsButtons() {
@@ -3598,6 +3708,16 @@ function bindStockReportAndSettingsButtons() {
         exportBtn.dataset.listenerAttached = 'true';
         exportBtn.addEventListener('click', exportStockReportCSV);
     }
+
+    document.querySelectorAll('.setting-control').forEach(ctrl => {
+        if (ctrl.dataset.listenerAttached === 'true') return;
+        ctrl.dataset.listenerAttached = 'true';
+        ctrl.addEventListener('change', () => {
+            settingsState.isDirty = true;
+            updateSettingToggleBadges();
+            setSettingsSyncStatus('dirty', 'มีการแก้ไข (กรุณากดบันทึก)');
+        });
+    });
 
     const saveSettingsBtn = document.getElementById('save-settings-btn');
     if (saveSettingsBtn && saveSettingsBtn.dataset.listenerAttached === 'true') return;
@@ -3609,7 +3729,7 @@ function bindStockReportAndSettingsButtons() {
             const orig = saveSettingsBtn.innerHTML;
             saveSettingsBtn.innerHTML = 'กำลังบันทึก...';
             try {
-                await apiCall('/api/settings', 'POST', {
+                const payload = {
                     adminUser: AppState.currentUser.username,
                     uniformMenuEnabled: document.getElementById('setting-uniform-enabled')?.checked === true,
                     wpBookingEnabled: document.getElementById('setting-wp-booking-enabled')?.checked !== false,
@@ -3618,7 +3738,13 @@ function bindStockReportAndSettingsButtons() {
                     bookingHoursEnabled: document.getElementById('setting-booking-hours-enabled')?.checked !== false,
                     bookingOpenTime: document.getElementById('setting-booking-open-time')?.value || '08:00',
                     bookingCloseTime: document.getElementById('setting-booking-close-time')?.value || '17:00'
-                });
+                };
+                await apiCall('/api/settings', 'POST', payload);
+                try { sessionStorage.setItem('cachedSystemSettings', JSON.stringify(payload)); } catch (_) {}
+                settingsState.isDirty = false;
+                updateSettingToggleBadges();
+                const nowBkk = new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date());
+                setSettingsSyncStatus('ready', `บันทึกแล้ว (${nowBkk} น.)`);
                 showNotification('บันทึกการตั้งค่าเมนูและเวลาสำเร็จ', 'success');
             } catch (err) {
                 showNotification(err.message, 'error');

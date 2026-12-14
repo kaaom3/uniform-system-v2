@@ -339,6 +339,7 @@ function onLoginSuccess(user) {
 async function applyPortalMenuSettings() {
     try {
         const settings = await apiCall('/api/settings');
+        try { sessionStorage.setItem('cachedSystemSettings', JSON.stringify(settings)); } catch (_) {}
         const uniformCard = document.getElementById('uniform-portal-card');
         const wpCard = document.getElementById('waterpark-portal-card');
         const hoursNote = document.getElementById('wp-portal-hours-note');
