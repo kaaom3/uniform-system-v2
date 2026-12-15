@@ -303,6 +303,7 @@ app.post('/api/auth/login', async (req, res) => {
             department: user.department, 
             role: user.role, 
             isHeadApprover: user.isHeadApprover, // ส่งสถานะหัวหน้าเพื่อใช้ใน Frontend
+            headDepartments: Array.isArray(user.headDepartments) ? user.headDepartments : [], // แผนกเพิ่มเติมที่หัวหน้าดูแล
             isHrApprover: user.isHrApprover === true, // ส่งสถานะผู้อนุมัติ HR (แยกจาก Admin)
             isExecutiveApprover: user.isExecutiveApprover === true, // ส่งสถานะผู้อนุมัติระดับผู้บริหาร
             isT5Approver: user.isT5Approver === true, // ส่งสถานะผู้อนุมัติระดับ T5 (พิเศษ)
@@ -381,6 +382,18 @@ app.post('/api/users', async (req, res) => {
     try {
         const { userData, adminUser, originalUsername } = req.body;
         const payload = { ...userData };
+
+        if (payload.isHeadApprover) {
+            const primaryDept = String(payload.department || '').trim();
+            const rawDepts = Array.isArray(payload.headDepartments) ? payload.headDepartments : [];
+            payload.headDepartments = [...new Set(
+                rawDepts
+                    .map(d => String(d || '').trim())
+                    .filter(d => d && d !== primaryDept)
+            )];
+        } else {
+            payload.headDepartments = [];
+        }
 
         if (originalUsername) {
             const originalUser = await User.findOne({ username: originalUsername });

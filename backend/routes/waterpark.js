@@ -136,6 +136,21 @@ async function computeMonthlyFreeUsage(username, excludeBookingId = null) {
     return freeUsedByMonth;
 }
 
+function getHeadManagedDepartments(userDoc) {
+    if (!userDoc || !userDoc.isHeadApprover) return [];
+    const depts = new Set();
+    if (userDoc.department && String(userDoc.department).trim()) {
+        depts.add(String(userDoc.department).trim());
+    }
+    if (Array.isArray(userDoc.headDepartments)) {
+        userDoc.headDepartments.forEach(d => {
+            const trimmed = String(d || '').trim();
+            if (trimmed) depts.add(trimmed);
+        });
+    }
+    return [...depts];
+}
+
 async function resolveBookingApprovers(tier, username, department) {
     let headUsers = [];
     let initialStatus = 'Pending_HR';
@@ -162,12 +177,18 @@ async function resolveBookingApprovers(tier, username, department) {
         });
         headUsername = headUsers.map(hu => hu.username).join(',');
     } else {
-        headUsers = await User.find({
-            department,
-            isHeadApprover: true,
-            username: { $ne: username },
-            status: { $ne: 'inactive' }
-        });
+        const targetDept = String(department || '').trim();
+        if (targetDept) {
+            headUsers = await User.find({
+                isHeadApprover: true,
+                username: { $ne: username },
+                status: { $ne: 'inactive' },
+                $or: [
+                    { department: targetDept },
+                    { headDepartments: targetDept }
+                ]
+            });
+        }
         const list = headUsers.map(hu => hu.username);
         if (list.length > 0) {
             initialStatus = 'Pending_Head';
@@ -209,11 +230,13 @@ async function verifyWaterparkApprovalActor(booking, actorUsername) {
     }
     if (booking.status === 'Pending_Head') {
         const assignedHeads = (booking.headApprover || '').split(',').map(x => x.trim()).filter(Boolean);
-        const isAssignedHead = assignedHeads.includes(actorUsername);
+        const isAssignedHead = assignedHeads.includes(actorUsername) && Boolean(actorUser && actorUser.isHeadApprover && actorUser.status !== 'inactive' && actorUser.username !== booking.username);
         let isDeptHead = false;
-        if (!isAssignedHead && actorUser) {
+        if (!isAssignedHead && actorUser && actorUser.isHeadApprover && actorUser.username !== booking.username) {
+            const managedDepts = getHeadManagedDepartments(actorUser);
             const reqUser = await User.findOne({ username: booking.username }).lean();
-            if (reqUser && actorUser.isHeadApprover && actorUser.department === reqUser.department && actorUser.username !== booking.username) {
+            const targetDept = String(reqUser?.department || booking.department || '').trim();
+            if (targetDept && managedDepts.includes(targetDept)) {
                 isDeptHead = true;
             }
         }
@@ -675,6 +698,7 @@ router.post('/book', async (req, res) => {
                                             <p>มีการส่งคำขอจองสิทธิ์เข้าใช้บริการสวนน้ำ จากพนักงานในแผนกของคุณ:</p>
                                             <ul style="line-height: 1.8;">
                                                 <li><b>ผู้ขอสิทธิ์:</b> ${user.name}</li>
+                                                <li><b>แผนก:</b> ${user.department || '-'}</li>
                                                 <li><b>วันที่เข้าใช้บริการ:</b> ${visitStr} ${isUrgent ? '<b><span style="color:red;">(จองด่วน!)</span></b>' : ''}</li>
                                                 ${isUrgent ? `<li><b>เหตุผลจองด่วน:</b> <span style="color:red;">${urgentReason}</span></li>` : ''}
                                                 <li><b>จำนวนผู้ติดตาม:</b> ${processedGuests.length} คน (ฟรี ${totalFreeGuestsUsed}, สิทธิ์ 50% ${totalDiscountGuestsUsed})</li>
@@ -881,6 +905,7 @@ router.put('/book/:id', async (req, res) => {
                                             <p>มีการแก้ไขและส่งคำขอจองสิทธิ์เข้าสวนน้ำ จากพนักงานในแผนกของคุณ:</p>
                                             <ul style="line-height: 1.8;">
                                                 <li><b>ผู้ขอสิทธิ์:</b> ${user.name}</li>
+                                                <li><b>แผนก:</b> ${user.department || '-'}</li>
                                                 <li><b>วันที่เข้าใช้บริการ:</b> ${visitStr} ${isUrgent ? '<b><span style="color:red;">(จองด่วน!)</span></b>' : ''}</li>
                                                 ${isUrgent ? `<li><b>เหตุจองด่วน:</b> <span style="color:red;">${urgentReason}</span></li>` : ''}
                                                 <li><b>จำนวนผู้ติดตาม:</b> ${processedGuests.length} คน (ฟรี ${totalFreeGuestsUsed}, สิทธิ์ 50% ${totalDiscountGuestsUsed})</li>
@@ -1008,16 +1033,22 @@ router.get('/approvals/pending', async (req, res) => {
             const orConds = [
                 { status: 'Pending_Head', headApprover: { $regex: new RegExp(`(?:^|,)${escapedUser}(?:,|$)`) } }
             ];
-            if (actorDoc && actorDoc.isHeadApprover && actorDoc.department) {
-                const deptUsers = await User.find({ department: actorDoc.department, username: { $ne: username } }).select('username').lean();
-                const deptUsernames = deptUsers.map(u => u.username);
-                if (deptUsernames.length > 0) {
-                    orConds.push({
-                        status: 'Pending_Head',
-                        isExecutiveApproval: { $ne: true },
-                        isT5Approval: { $ne: true },
-                        username: { $in: deptUsernames }
-                    });
+            if (actorDoc && actorDoc.isHeadApprover) {
+                const managedDepts = getHeadManagedDepartments(actorDoc);
+                if (managedDepts.length > 0) {
+                    const deptUsers = await User.find({
+                        department: { $in: managedDepts },
+                        username: { $ne: username }
+                    }).select('username').lean();
+                    const deptUsernames = deptUsers.map(u => u.username);
+                    if (deptUsernames.length > 0) {
+                        orConds.push({
+                            status: 'Pending_Head',
+                            isExecutiveApproval: { $ne: true },
+                            isT5Approval: { $ne: true },
+                            username: { $in: deptUsernames }
+                        });
+                    }
                 }
             }
             if (actorDoc && actorDoc.isExecutiveApprover) {

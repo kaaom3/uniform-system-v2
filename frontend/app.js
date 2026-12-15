@@ -519,7 +519,14 @@ function renderWaterparkDashboardWidget(requests) {
         } else if (req.status === 'Pending_HR') {
             if (AppState.currentUser.isHrApprover === true && req.username !== AppState.currentUser.username) canApprove = true;
         } else if (req.status === 'Pending_Head') {
-            if (req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username)) canApprove = true;
+            const isAssignedHead = req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username);
+            const headManagedDepts = AppState.currentUser.isHeadApprover
+                ? [AppState.currentUser.department, ...(Array.isArray(AppState.currentUser.headDepartments) ? AppState.currentUser.headDepartments : [])]
+                    .map(d => String(d || '').trim())
+                    .filter(Boolean)
+                : [];
+            const isDeptHead = AppState.currentUser.isHeadApprover && headManagedDepts.includes(String(req.department || '').trim()) && req.username !== AppState.currentUser.username;
+            if (isAssignedHead || isDeptHead) canApprove = true;
         }
 
         if (canApprove) {
@@ -545,8 +552,8 @@ function renderWaterparkDashboardWidget(requests) {
                 
                 <div class="flex-1 pl-2 grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
                     <div>
-                        <h4 class="text-sm font-black text-[#0054a8]">${req.username}</h4>
-                        <p class="text-[10px] text-slate-600 mt-0.5">ส่ง: ${reqDate}</p>
+                        <h4 class="text-sm font-black text-[#0054a8]">${req.employeeName || req.username}</h4>
+                        <p class="text-[10px] text-slate-600 mt-0.5">แผนก: <span class="font-bold text-slate-700">${req.department || '-'}</span> &middot; ส่ง: ${reqDate}</p>
                     </div>
 
                     <div>
