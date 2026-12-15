@@ -411,6 +411,7 @@ app.post('/api/users', async (req, res) => {
         } else {
             payload.headDepartments = [];
         }
+        payload.useT5Approval = payload.positionLevel === 'Tier2_Manager' && payload.useT5Approval === true;
 
         if (originalUsername) {
             const originalUser = await User.findOne({ username: originalUsername });

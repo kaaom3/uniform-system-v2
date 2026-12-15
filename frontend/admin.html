@@ -730,6 +730,23 @@
                                         <option value="Tier5_VIP">T5: ระดับพิเศษ (ไม่จำกัดสิทธิ์ - ผู้อนุมัติระดับพิเศษ)</option>
                                     </select>
                                 </div>
+
+                                <!-- ตัวเลือกพิเศษสำหรับ Manager (T3): ให้ผู้อนุมัติระดับ T5 อนุมัติแทน -->
+                                <div id="user-form-use-t5-wrapper" class="hidden p-3.5 rounded-xl bg-amber-50/80 border border-amber-200/90">
+                                    <label class="flex items-center justify-between cursor-pointer gap-3">
+                                        <div class="flex items-center gap-2.5 min-w-0">
+                                            <div class="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center text-amber-600 shrink-0 text-sm font-bold">⭐</div>
+                                            <div class="min-w-0">
+                                                <div class="text-xs font-bold text-amber-900">ให้ผู้อนุมัติระดับ T5 (พิเศษ) อนุมัติแทน</div>
+                                                <div class="text-[10px] text-amber-700/90 leading-snug mt-0.5">สำหรับ Manager ที่ไม่มีผู้อนุมัติในสายงาน (ยังคงโควต้าฟรี 5 สิทธิ์/เดือน)</div>
+                                            </div>
+                                        </div>
+                                        <div class="relative shrink-0">
+                                            <input type="checkbox" id="user-form-use-t5-approval" class="sr-only peer">
+                                            <div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
+                                        </div>
+                                    </label>
+                                </div>
                                 
                                 <div class="space-y-4 pt-2 border-t border-slate-100">
                                     <!-- Toggle Switch 1 -->

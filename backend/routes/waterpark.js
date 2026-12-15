@@ -159,14 +159,14 @@ function getHeadManagedDepartments(userDoc) {
     return [...depts];
 }
 
-async function resolveBookingApprovers(tier, username, department) {
+async function resolveBookingApprovers(tier, username, department, useT5Approval = false) {
     let headUsers = [];
     let initialStatus = 'Pending_HR';
     let headUsername = '';
     let isExecutiveApproval = false;
     let isT5Approval = false;
 
-    if (tier === 'Tier5_VIP') {
+    if (tier === 'Tier5_VIP' || (tier === 'Tier2_Manager' && useT5Approval === true)) {
         isT5Approval = true;
         initialStatus = 'Pending_Head';
         headUsers = await User.find({
@@ -618,7 +618,7 @@ router.post('/book', async (req, res) => {
             headUsername,
             isExecutiveApproval,
             isT5Approval
-        } = await resolveBookingApprovers(tier, username, user.department);
+        } = await resolveBookingApprovers(tier, username, user.department, user.useT5Approval === true);
 
         const createdNote = (isT5Approval || isExecutiveApproval)
             ? 'ส่งคำขอจองสิทธิ์เข้าสวนน้ำ (รอฝ่ายบุคคลอนุมัติ)'
@@ -825,7 +825,7 @@ router.put('/book/:id', async (req, res) => {
             headUsername,
             isExecutiveApproval,
             isT5Approval
-        } = await resolveBookingApprovers(tier, username, user.department);
+        } = await resolveBookingApprovers(tier, username, user.department, user.useT5Approval === true);
 
         booking.visitDate = storageVisitDate;
         booking.isEmployeeEntering = isEmployeeEntering;

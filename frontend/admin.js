@@ -1783,6 +1783,9 @@ function renderUsersTable() {
             else if (user.positionLevel === 'Tier2_Manager') { tierText = 'T3 (Mgr)'; tierColor = 'bg-blue-100 text-blue-700'; }
             else if (user.positionLevel === 'Tier3_Director') { tierText = 'T4 (Dir)'; tierColor = 'bg-purple-100 text-purple-700'; }
             else if (user.positionLevel === 'Tier5_VIP') { tierText = 'T5 (พิเศษ)'; tierColor = 'bg-amber-100 text-amber-800'; }
+            const tierBadgeHtml = (user.positionLevel === 'Tier2_Manager' && user.useT5Approval === true)
+                ? `<div class="flex flex-col items-center gap-1"><span class="px-2 py-1 rounded text-[10px] font-bold whitespace-nowrap ${tierColor}">${tierText}</span><span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap" title="คำขอของ Manager คนนี้ส่งให้ผู้อนุมัติระดับ T5 (พิเศษ) อนุมัติ">อนุมัติโดย T5</span></div>`
+                : `<span class="px-2 py-1 rounded text-[10px] font-bold whitespace-nowrap ${tierColor}">${tierText}</span>`;
             
             const approverBadges = [];
             if (user.isHeadApprover) {
@@ -1814,7 +1817,7 @@ function renderUsersTable() {
                 <td class="p-3 text-sm font-bold text-indigo-600"><a href="#" class="clickable-username hover:underline" data-username="${user.username}">${user.username}</a></td>
                 <td class="p-3"><p class="text-sm font-medium text-slate-700">${user.name}</p>${emailHtml}${lineBindHtml}</td>
                 <td class="p-3 text-xs font-bold text-slate-500">${user.department || '-'}</td>
-                <td class="p-3 text-center"><span class="px-2 py-1 rounded text-[10px] font-bold ${tierColor}">${tierText}</span></td>
+                <td class="p-3 text-center">${tierBadgeHtml}</td>
                 <td class="p-3 text-center">${regUnlockedBadge}</td>
                 <td class="p-3 text-center">${headBadge}</td>
                 <td class="p-3 text-center">${roleBadge}</td>
@@ -2005,6 +2008,7 @@ async function handleSaveUser(e) {
         role: document.getElementById('user-form-role').value, 
         status: document.getElementById('user-form-status').value, 
         positionLevel: document.getElementById('user-form-position').value,
+        useT5Approval: document.getElementById('user-form-position').value === 'Tier2_Manager' && Boolean(document.getElementById('user-form-use-t5-approval')?.checked),
         isHeadApprover: isHeadChecked,
         headDepartments: selectedExtraDepts,
         isHrApprover: document.getElementById('user-form-is-hr-approver') ? document.getElementById('user-form-is-hr-approver').checked : false,
@@ -2108,6 +2112,16 @@ function handleUnbindUserLine(username, triggerBtn = null) {
     );
 }
 
+function updateManagerT5OptionVisibility() {
+    const posEl = document.getElementById('user-form-position');
+    const wrapper = document.getElementById('user-form-use-t5-wrapper');
+    const toggle = document.getElementById('user-form-use-t5-approval');
+    if (!posEl || !wrapper) return;
+    const isManager = posEl.value === 'Tier2_Manager';
+    wrapper.classList.toggle('hidden', !isManager);
+    if (!isManager && toggle) toggle.checked = false;
+}
+
 function populateUserForm(username) {
     const user = AppState.allUsersData.find(u => u.username === username);
     if (user) {
@@ -2124,6 +2138,10 @@ function populateUserForm(username) {
         document.getElementById('user-form-role').value = user.role || 'user'; 
         document.getElementById('user-form-status').value = user.status || 'active'; 
         document.getElementById('user-form-position').value = user.positionLevel || 'Tier1_Staff';
+        if (document.getElementById('user-form-use-t5-approval')) {
+            document.getElementById('user-form-use-t5-approval').checked = (user.positionLevel === 'Tier2_Manager' && user.useT5Approval === true);
+        }
+        updateManagerT5OptionVisibility();
         if(document.getElementById('user-form-is-head')) document.getElementById('user-form-is-head').checked = user.isHeadApprover === true;
         if(document.getElementById('user-form-is-hr-approver')) document.getElementById('user-form-is-hr-approver').checked = user.isHrApprover === true;
         if(document.getElementById('user-form-is-exec-approver')) document.getElementById('user-form-is-exec-approver').checked = user.isExecutiveApprover === true;
@@ -2168,6 +2186,8 @@ function clearUserForm() {
     if(document.getElementById('user-form-is-hr-approver')) document.getElementById('user-form-is-hr-approver').checked = false;
     if(document.getElementById('user-form-is-exec-approver')) document.getElementById('user-form-is-exec-approver').checked = false;
     if(document.getElementById('user-form-is-t5-approver')) document.getElementById('user-form-is-t5-approver').checked = false;
+    if(document.getElementById('user-form-use-t5-approval')) document.getElementById('user-form-use-t5-approval').checked = false;
+    updateManagerT5OptionVisibility();
     if(document.getElementById('user-form-reg-unlocked')) document.getElementById('user-form-reg-unlocked').checked = false;
     AppState.selectedHeadDepartments = new Set();
     if (document.getElementById('head-dept-search-input')) document.getElementById('head-dept-search-input').value = '';
@@ -2807,6 +2827,7 @@ function setupAdminEventListeners() {
         if (btn.dataset.username) handleUnbindUserLine(btn.dataset.username, btn);
     });
     document.getElementById('user-form-is-head')?.addEventListener('change', renderHeadDepartmentsSelector);
+    document.getElementById('user-form-position')?.addEventListener('change', updateManagerT5OptionVisibility);
     document.getElementById('user-form-department')?.addEventListener('input', renderHeadDepartmentsSelector);
     document.getElementById('head-dept-search-input')?.addEventListener('input', renderHeadDepartmentsSelector);
     document.getElementById('head-add-custom-dept-btn')?.addEventListener('click', handleAddCustomHeadDepartment);

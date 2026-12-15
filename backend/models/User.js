@@ -29,6 +29,8 @@ const userSchema = new mongoose.Schema({
     isExecutiveApprover: { type: Boolean, default: false },
     // สิทธิ์ผู้อนุมัติระดับ T5 (พิเศษ - อนุมัติสมบูรณ์ทันที)
     isT5Approver: { type: Boolean, default: false },
+    // ให้ Manager (T3) บางคนส่งคำขอไปให้ผู้อนุมัติระดับ T5 (พิเศษ) อนุมัติแทน (ยังคงโควต้า Manager 5 สิทธิ์/เดือน)
+    useT5Approval: { type: Boolean, default: false },
     // สถานะปลดล็อคการลงทะเบียนญาติ (สำหรับให้แอดมินเปิดให้ลงใหม่)
     waterparkRegUnlocked: { type: Boolean, default: false },
     
