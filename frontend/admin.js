@@ -1803,8 +1803,8 @@ function renderUsersTable() {
                 }
             }
             if (user.isHrApprover) approverBadges.push('<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-300">ฝ่ายบุคคล (HR)</span>');
-            if (user.isExecutiveApprover) approverBadges.push('<span class="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded text-[10px] font-bold border border-indigo-200">อนุมัติ T3/T4</span>');
-            if (user.isT5Approver) approverBadges.push('<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded text-[10px] font-bold border border-amber-300">อนุมัติ T5 (พิเศษ)</span>');
+            if (user.isExecutiveApprover) approverBadges.push('<span class="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded text-[10px] font-bold border border-indigo-200 whitespace-nowrap">อนุมัติ T3 (Mgr)</span>');
+            if (user.isT5Approver) approverBadges.push('<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded text-[10px] font-bold border border-amber-300 whitespace-nowrap">อนุมัติ T4/T5 (พิเศษ)</span>');
             const headBadge = approverBadges.length > 0 ? `<div class="flex flex-col items-center gap-1">${approverBadges.join('')}</div>` : `<span class="text-slate-400 text-[10px]">-</span>`;
             const regUnlockedBadge = user.waterparkRegUnlocked ? '<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-200">เปิด</span>' : '<span class="bg-slate-100 text-slate-400 px-2 py-0.5 rounded text-[10px] font-bold border border-slate-200">ปิด</span>';
             const emailHtml = user.email ? `<p class="text-[10px] text-slate-500 mt-0.5">Email: ${user.email}</p>` : `<p class="text-[10px] text-slate-400 mt-0.5 italic">ไม่มีอีเมล</p>`;

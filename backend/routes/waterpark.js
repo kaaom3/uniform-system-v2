@@ -166,7 +166,7 @@ async function resolveBookingApprovers(tier, username, department, useT5Approval
     let isExecutiveApproval = false;
     let isT5Approval = false;
 
-    if (tier === 'Tier5_VIP' || (tier === 'Tier2_Manager' && useT5Approval === true)) {
+    if (tier === 'Tier5_VIP' || tier === 'Tier3_Director' || (tier === 'Tier2_Manager' && useT5Approval === true)) {
         isT5Approval = true;
         initialStatus = 'Pending_Head';
         headUsers = await User.find({
@@ -175,7 +175,7 @@ async function resolveBookingApprovers(tier, username, department, useT5Approval
             status: { $ne: 'inactive' }
         });
         headUsername = headUsers.map(hu => hu.username).join(',');
-    } else if (tier === 'Tier2_Manager' || tier === 'Tier3_Director') {
+    } else if (tier === 'Tier2_Manager') {
         isExecutiveApproval = true;
         initialStatus = 'Pending_Head';
         headUsers = await User.find({
@@ -217,7 +217,7 @@ async function verifyWaterparkApprovalActor(booking, actorUsername) {
             return { ok: false, status: 400, message: 'รายการนี้ถูกดำเนินการไปแล้ว' };
         }
         if (!actorUser || !actorUser.isT5Approver) {
-            return { ok: false, status: 403, message: 'รายการระดับ T5 ดำเนินการได้เฉพาะผู้อนุมัติระดับ T5 เท่านั้น' };
+            return { ok: false, status: 403, message: 'รายการนี้ดำเนินการได้เฉพาะผู้อนุมัติระดับ T5 (พิเศษ) เท่านั้น' };
         }
         if (actorUser.username === booking.username) {
             return { ok: false, status: 403, message: 'ไม่สามารถดำเนินการคำขอของตนเองได้' };
@@ -229,7 +229,7 @@ async function verifyWaterparkApprovalActor(booking, actorUsername) {
             return { ok: false, status: 400, message: 'รายการนี้ถูกดำเนินการไปแล้ว' };
         }
         if (!actorUser || !actorUser.isExecutiveApprover) {
-            return { ok: false, status: 403, message: 'รายการระดับ T3/T4 ดำเนินการได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น' };
+            return { ok: false, status: 403, message: 'รายการระดับ T3 (Manager) ดำเนินการได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น' };
         }
         if (actorUser.username === booking.username) {
             return { ok: false, status: 403, message: 'ไม่สามารถดำเนินการคำขอของตนเองได้' };
