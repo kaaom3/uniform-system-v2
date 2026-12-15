@@ -132,12 +132,12 @@ function closeModalAnimation(modal) {
     setTimeout(() => modal.classList.add('hidden'), 300); 
 }
 
-function showPromptModal(title, callback, onCancel) { 
+function showPromptModal(title, callback, onCancel, defaultValue = '') { 
     const modal = document.getElementById('prompt-modal'); 
     if(!modal) return; 
     document.getElementById('prompt-modal-title').textContent = title; 
     const input = document.getElementById('prompt-modal-input'); 
-    input.value = ''; 
+    input.value = defaultValue || ''; 
     const submitBtn = document.getElementById('prompt-modal-submit-btn'); 
     submitBtn.disabled = false;
     submitBtn.onclick = () => { 
@@ -2010,9 +2010,16 @@ async function handleSaveUser(e) {
         waterparkRegUnlocked: document.getElementById('user-form-reg-unlocked') ? document.getElementById('user-form-reg-unlocked').checked : false
     };
     
-    if (!userData.name || !userData.username || (!AppState.currentEditUser && !userData.password)) { 
+    if (!AppState.currentEditUser && !userData.password) {
+        userData.password = '000000';
+    }
+    if (!userData.name || !userData.username) { 
         btn.dataset.isProcessing = 'false'; btn.disabled = false; 
         return showNotification('กรุณากรอกข้อมูลให้ครบถ้วน', 'error'); 
+    }
+    if (userData.password && userData.password.length < 6) {
+        btn.dataset.isProcessing = 'false'; btn.disabled = false;
+        return showNotification('รหัสผ่านต้องมี 6 ตัวอักษรขึ้นไป', 'error');
     }
     
     showLoadingButton(btn, true);
@@ -2078,7 +2085,8 @@ function clearUserForm() {
     if(document.getElementById('user-form-username')) document.getElementById('user-form-username').disabled = false;
     const pwdEl = document.getElementById('user-form-password');
     if (pwdEl) {
-        pwdEl.placeholder = 'รหัสผ่านเริ่มต้น (อย่างน้อย 4 ตัวอักษร)';
+        pwdEl.value = '000000';
+        pwdEl.placeholder = 'ค่าเริ่มต้น 000000 (6 ตัวอักษรขึ้นไป - บังคับเปลี่ยนครั้งแรก)';
         pwdEl.required = true;
     }
     if(document.getElementById('user-form-is-head')) document.getElementById('user-form-is-head').checked = false;
@@ -2985,15 +2993,15 @@ function setupAdminEventListeners() {
             
             const id = btn.dataset.id; 
             const user = btn.dataset.user;
-            showPromptModal(`ตั้งรหัสผ่านชั่วคราวให้ ${user}:`, async (pwd) => {
-                if(pwd.length < 4) { btn.dataset.isProcessing = 'false'; return showNotification("รหัสผ่านต้องมี 4 ตัวอักษรขึ้นไป", "error"); }
+            showPromptModal(`ตั้งรหัสผ่านชั่วคราวให้ ${user} (6 ตัวอักษรขึ้นไป):`, async (pwd) => {
+                if(pwd.length < 6) { btn.dataset.isProcessing = 'false'; return showNotification("รหัสผ่านต้องมี 6 ตัวอักษรขึ้นไป", "error"); }
                 showLoadingButton(btn, true);
                 try { 
                     await apiCall('/api/admin/approve-reset', 'POST', { resetId: id, username: user, newPassword: pwd, adminUser: AppState.currentUser.username }); 
                     onAdminActionSuccess(`อนุมัติรีเซ็ตรหัสผ่านสำเร็จ`); 
                 } 
                 catch(err) { onActionFailure(err); showLoadingButton(btn, false, 'อนุมัติ / ตั้งรหัสใหม่'); btn.dataset.isProcessing = 'false'; }
-            }, () => { btn.dataset.isProcessing = 'false'; });
+            }, () => { btn.dataset.isProcessing = 'false'; }, '000000');
         }
         else if (e.target.matches('.approve-btn') || e.target.closest('.approve-btn')) handleApproveRequest(e.target.closest('.approve-btn') || e.target);
         else if (e.target.matches('.reject-btn') || e.target.closest('.reject-btn')) handleRejectRequest(e.target.closest('.reject-btn') || e.target);
@@ -3200,15 +3208,15 @@ function setupAdminEventListeners() {
             if (btn.dataset.isProcessing === 'true') return;
             btn.dataset.isProcessing = 'true'; 
             
-            showPromptModal(`ตั้งรหัสผ่านชั่วคราวให้ ${btn.dataset.username}:`, async (pwd) => {
-                if(pwd.length < 4) { btn.dataset.isProcessing = 'false'; return showNotification("รหัสผ่านต้องมี 4 ตัวอักษรขึ้นไป", "error"); }
+            showPromptModal(`ตั้งรหัสผ่านชั่วคราวให้ ${btn.dataset.username} (6 ตัวอักษรขึ้นไป):`, async (pwd) => {
+                if(pwd.length < 6) { btn.dataset.isProcessing = 'false'; return showNotification("รหัสผ่านต้องมี 6 ตัวอักษรขึ้นไป", "error"); }
                 showLoadingButton(btn, true);
                 try { 
                     await apiCall('/api/auth/change-password', 'POST', { username: btn.dataset.username, newPassword: pwd, forceChange: true, adminUser: AppState.currentUser.username }); 
                     onAdminActionSuccess(`รีเซ็ตรหัสผ่านสำเร็จ`); 
                 } 
                 catch(err) { onActionFailure(err); showLoadingButton(btn, false, 'รีเซ็ตรหัสผ่าน'); btn.dataset.isProcessing = 'false'; }
-            }, () => { btn.dataset.isProcessing = 'false'; });
+            }, () => { btn.dataset.isProcessing = 'false'; }, '000000');
         }
         else if (e.target.matches('.resign-user-btn') || e.target.closest('.resign-user-btn')) {
             const btn = e.target.closest('.resign-user-btn'); 

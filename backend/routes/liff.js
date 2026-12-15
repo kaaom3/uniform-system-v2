@@ -57,6 +57,9 @@ router.post('/bind', async (req, res) => {
         if (isLegacyPlaintextPassword(user.password)) {
             user.password = hashPassword(password);
         }
+        if (String(password) === '000000' && user.role !== 'admin') {
+            user.mustChangePassword = true;
+        }
         await user.save();
 
         res.json({ 

@@ -285,6 +285,9 @@ app.post('/api/webhook/line', async (req, res) => {
 // ==========================================
 // 🔑 AUTHENTICATION & USERS
 // ==========================================
+const DEFAULT_USER_PASSWORD = '000000';
+const MIN_PASSWORD_LENGTH = 6;
+
 app.post('/api/auth/login', async (req, res) => {
     try {
         const { username, password } = req.body;
@@ -292,10 +295,16 @@ app.post('/api/auth/login', async (req, res) => {
         if (!user || !verifyPassword(password, user.password)) return res.status(401).json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
         if (user.status !== 'active') return res.status(403).json({ error: 'บัญชีนี้ถูกระงับการใช้งาน' });
 
+        let needSave = false;
         if (isLegacyPlaintextPassword(user.password)) {
             user.password = hashPassword(password);
-            await user.save();
+            needSave = true;
         }
+        if (String(password) === DEFAULT_USER_PASSWORD && user.role !== 'admin' && !user.mustChangePassword) {
+            user.mustChangePassword = true;
+            needSave = true;
+        }
+        if (needSave) await user.save();
         
         res.json({ 
             username: user.username, 
@@ -316,8 +325,12 @@ app.post('/api/auth/login', async (req, res) => {
 app.post('/api/auth/change-password', async (req, res) => {
     try {
         const { username, newPassword, forceChange, adminUser, oldPassword } = req.body;
-        if (!username || !newPassword || String(newPassword).length < 4) {
-            return res.status(400).json({ error: 'รหัสผ่านต้องมี 4 ตัวอักษรขึ้นไป' });
+        const cleanNewPassword = String(newPassword || '').trim();
+        if (!username || cleanNewPassword.length < MIN_PASSWORD_LENGTH) {
+            return res.status(400).json({ error: `รหัสผ่านต้องมี ${MIN_PASSWORD_LENGTH} ตัวอักษรขึ้นไป` });
+        }
+        if (!forceChange && cleanNewPassword === DEFAULT_USER_PASSWORD) {
+            return res.status(400).json({ error: `ไม่สามารถตั้งรหัสผ่านใหม่เป็น ${DEFAULT_USER_PASSWORD} ได้ กรุณาตั้งรหัสผ่านอื่นเพื่อความปลอดภัย` });
         }
         const targetUser = await User.findOne({ username });
         if (!targetUser) return res.status(404).json({ error: 'ไม่พบผู้ใช้งาน' });
@@ -339,7 +352,7 @@ app.post('/api/auth/change-password', async (req, res) => {
             }
         }
 
-        targetUser.password = hashPassword(newPassword);
+        targetUser.password = hashPassword(cleanNewPassword);
         targetUser.mustChangePassword = Boolean(forceChange);
         await targetUser.save();
         if (forceChange && adminUser) {
@@ -367,7 +380,11 @@ app.get('/api/admin/password-resets', async (req, res) => {
 app.post('/api/admin/approve-reset', async (req, res) => {
     try {
         const { resetId, username, newPassword, adminUser } = req.body;
-        await User.findOneAndUpdate({ username }, { password: hashPassword(newPassword), mustChangePassword: true });
+        const cleanPwd = String(newPassword || DEFAULT_USER_PASSWORD).trim();
+        if (cleanPwd.length < MIN_PASSWORD_LENGTH) {
+            return res.status(400).json({ error: `รหัสผ่านต้องมี ${MIN_PASSWORD_LENGTH} ตัวอักษรขึ้นไป` });
+        }
+        await User.findOneAndUpdate({ username }, { password: hashPassword(cleanPwd), mustChangePassword: true });
         await PasswordReset.findByIdAndUpdate(resetId, { status: 'Approved' });
         await logAdminAction(adminUser, 'Password Reset', `อนุมัติรีเซ็ตรหัสผ่านให้: ${username}`);
         res.json({ success: true });
@@ -422,7 +439,14 @@ app.post('/api/users', async (req, res) => {
             }
 
             if (payload.password && String(payload.password).trim() !== '') {
-                payload.password = hashPassword(String(payload.password).trim());
+                const cleanPwd = String(payload.password).trim();
+                if (cleanPwd.length < MIN_PASSWORD_LENGTH) {
+                    return res.status(400).json({ error: `รหัสผ่านต้องมี ${MIN_PASSWORD_LENGTH} ตัวอักษรขึ้นไป` });
+                }
+                payload.password = hashPassword(cleanPwd);
+                if (cleanPwd === DEFAULT_USER_PASSWORD && payload.role !== 'admin') {
+                    payload.mustChangePassword = true;
+                }
             } else {
                 delete payload.password;
             }
@@ -436,10 +460,13 @@ app.post('/api/users', async (req, res) => {
         if (existing) {
             return res.status(400).json({ error: 'Username นี้มีผู้ใช้งานแล้ว' });
         }
-        if (!payload.password || String(payload.password).trim() === '') {
-            return res.status(400).json({ error: 'กรุณาระบุรหัสผ่านสำหรับผู้ใช้งานใหม่' });
+        const initialPwd = (payload.password && String(payload.password).trim() !== '')
+            ? String(payload.password).trim()
+            : DEFAULT_USER_PASSWORD;
+        if (initialPwd.length < MIN_PASSWORD_LENGTH) {
+            return res.status(400).json({ error: `รหัสผ่านต้องมี ${MIN_PASSWORD_LENGTH} ตัวอักษรขึ้นไป` });
         }
-        payload.password = hashPassword(String(payload.password).trim());
+        payload.password = hashPassword(initialPwd);
         payload.mustChangePassword = true;
         await new User(payload).save();
         await logAdminAction(adminUser, 'User Management', `สร้างผู้ใช้ใหม่: ${payload.username}`);
@@ -588,10 +615,11 @@ app.post('/api/users/import', csvUpload.single('csvfile'), async (req, res) => {
             // รองรับทั้ง Comma (,) และ Semicolon (;)
             const delimiter = line.includes(';') ? ';' : ',';
             const [username, password, name, department, role, status] = line.split(delimiter);
-            if (username && password && name) {
+            if (username && name) {
                 const exist = await User.findOne({ username: { $regex: '^' + escapeRegex(username.trim()) + '$', $options: 'i' } });
                 if (!exist) {
-                    await new User({ username: username.trim(), password: hashPassword(password.trim()), name: name.trim(), department: department ? department.trim() : '-', role: role ? role.trim() : 'user', status: status ? status.trim() : 'active', mustChangePassword: true }).save();
+                    const csvPwd = (password && password.trim().length >= MIN_PASSWORD_LENGTH) ? password.trim() : DEFAULT_USER_PASSWORD;
+                    await new User({ username: username.trim(), password: hashPassword(csvPwd), name: name.trim(), department: department ? department.trim() : '-', role: role ? role.trim() : 'user', status: status ? status.trim() : 'active', mustChangePassword: true }).save();
                     importedCount++;
                 }
             }

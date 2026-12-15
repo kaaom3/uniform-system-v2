@@ -408,14 +408,19 @@ async function handleForceChangePassword() {
     if (btn.dataset.isProcessing === 'true') return;
     btn.dataset.isProcessing = 'true';
 
-    const pwd = document.getElementById('new-password').value;
-    if(pwd !== document.getElementById('confirm-password').value) {
+    const pwd = document.getElementById('new-password').value.trim();
+    const confirmPwd = document.getElementById('confirm-password').value.trim();
+    if(pwd !== confirmPwd) {
         btn.dataset.isProcessing = 'false';
         return document.getElementById('password-change-error').textContent = 'รหัสผ่านไม่ตรงกัน';
     }
-    if(pwd.length < 4) {
+    if(pwd.length < 6) {
         btn.dataset.isProcessing = 'false';
-        return document.getElementById('password-change-error').textContent = 'รหัสผ่านต้องมี 4 ตัวอักษรขึ้นไป';
+        return document.getElementById('password-change-error').textContent = 'รหัสผ่านต้องมี 6 ตัวอักษรขึ้นไป';
+    }
+    if(pwd === '000000') {
+        btn.dataset.isProcessing = 'false';
+        return document.getElementById('password-change-error').textContent = 'ไม่สามารถตั้งรหัสผ่านใหม่เป็น 000000 ได้ กรุณาตั้งรหัสผ่านอื่นเพื่อความปลอดภัย';
     }
 
     const tempUser = JSON.parse(sessionStorage.getItem('tempUser'));
