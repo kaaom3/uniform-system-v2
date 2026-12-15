@@ -147,6 +147,13 @@ async function apiCall(endpoint, method = 'GET', body = null) {
     return data;
 }
 
+function formatThaiShortDate(dateStr) {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    return `${d} ${months[m - 1] || ''} ${y + 543}`;
+}
+
 function isUnlimitedTier(tier) {
     return tier === 'Tier3_Director' || tier === 'Tier5_VIP';
 }
@@ -200,7 +207,7 @@ function applyBookingMenuAndHoursRules() {
     if (hintEl) {
         hintEl.textContent = bounds.isBeforeNoon
             ? '📌 จองก่อน 12.00 น. เลือกเข้าพรุ่งนี้ได้ (ต้องให้หัวหน้าอนุมัติก่อน 12.00 น.) • จองล่วงหน้าสูงสุด 30 วัน'
-            : '📌 เลยเวลา 12.00 น. แล้ว สามารถเลือกจองได้ตั้งแต่วันมะรืนเป็นต้นไป • จองล่วงหน้าสูงสุด 30 วัน';
+            : `📌 เลยเวลา 12.00 น. แล้ว กรุณาจองล่วงหน้าอย่างน้อย 2 วัน (ตั้งแต่วันที่ ${formatThaiShortDate(bounds.minVisitDate)} เป็นต้นไป) • จองล่วงหน้าสูงสุด 30 วัน`;
     }
 
     const closedBanner = document.getElementById('wp-booking-closed-banner');
@@ -1013,7 +1020,7 @@ function setupEventListeners() {
             return showNotification('ไม่สามารถจองวันที่ผ่านมาแล้วหรือวันเดียวกันได้ กรุณาจองล่วงหน้าอย่างน้อย 1 วัน', 'error');
         }
         if (!bounds.isBeforeNoon && diffDays < 2) {
-            return showNotification('เลยเวลา 12.00 น. แล้ว ไม่สามารถจองใช้สิทธิ์ในวันพรุ่งนี้ได้ กรุณาเลือกจองตั้งแต่วันมะรืนเป็นต้นไป', 'error');
+            return showNotification(`เลยเวลา 12.00 น. แล้ว ไม่สามารถจองใช้สิทธิ์สำหรับวันถัดไปได้ กรุณาจองล่วงหน้าอย่างน้อย 2 วัน (ตั้งแต่วันที่ ${formatThaiShortDate(bounds.minVisitDate)} เป็นต้นไป)`, 'error');
         }
         if (diffDays > 30) {
             return showNotification('สามารถจองล่วงหน้าได้ไม่เกิน 30 วัน นับจากวันที่ทำรายการจอง', 'error');

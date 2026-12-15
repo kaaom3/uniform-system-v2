@@ -57,6 +57,13 @@ const tierMaxFree = {
     'Tier5_VIP': 999999
 };
 
+function formatThaiShortDate(dateStr) {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    return `${d} ${months[m - 1] || ''} ${y + 543}`;
+}
+
 async function validateBookingRulesAndSettings(visitDateInput) {
     const settings = await getOrCreateSystemSettings();
     if (settings.wpBookingEnabled === false) {
@@ -91,7 +98,8 @@ async function validateBookingRulesAndSettings(visitDateInput) {
     }
 
     if (now.totalMinutes >= 12 * 60 && diffDays < 2) {
-        const err = new Error('เนื่องจากเลยเวลา 12.00 น. แล้ว ไม่สามารถจองใช้สิทธิ์ในวันถัดไปได้ กรุณาเลือกจองตั้งแต่วันมะรืนเป็นต้นไป');
+        const earliestDateStr = addDaysToDateStr(now.dateStr, 2);
+        const err = new Error(`เนื่องจากเลยเวลา 12.00 น. แล้ว ไม่สามารถจองใช้สิทธิ์สำหรับวันถัดไปได้ กรุณาจองล่วงหน้าอย่างน้อย 2 วัน (ตั้งแต่วันที่ ${formatThaiShortDate(earliestDateStr)} เป็นต้นไป)`);
         err.statusCode = 400;
         throw err;
     }
