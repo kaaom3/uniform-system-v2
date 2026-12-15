@@ -1805,11 +1805,14 @@ function renderUsersTable() {
             const headBadge = approverBadges.length > 0 ? `<div class="flex flex-col items-center gap-1">${approverBadges.join('')}</div>` : `<span class="text-slate-400 text-[10px]">-</span>`;
             const regUnlockedBadge = user.waterparkRegUnlocked ? '<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-200">เปิด</span>' : '<span class="bg-slate-100 text-slate-400 px-2 py-0.5 rounded text-[10px] font-bold border border-slate-200">ปิด</span>';
             const emailHtml = user.email ? `<p class="text-[10px] text-slate-500 mt-0.5">Email: ${user.email}</p>` : `<p class="text-[10px] text-slate-400 mt-0.5 italic">ไม่มีอีเมล</p>`;
+            const lineBindHtml = user.lineUserId
+                ? `<div class="flex items-center gap-1.5 mt-1"><span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">LINE ผูกแล้ว</span><button type="button" class="unbind-line-btn text-[9px] font-bold text-rose-600 hover:text-white bg-rose-50 hover:bg-rose-600 border border-rose-200 px-1.5 py-0.5 rounded transition-colors whitespace-nowrap" data-username="${user.username}" title="ปลดการผูกบัญชี LINE">ปลด LINE</button></div>`
+                : '';
 
             tbody.innerHTML += `
             <tr class="hover:bg-slate-50 transition-colors">
                 <td class="p-3 text-sm font-bold text-indigo-600"><a href="#" class="clickable-username hover:underline" data-username="${user.username}">${user.username}</a></td>
-                <td class="p-3"><p class="text-sm font-medium text-slate-700">${user.name}</p>${emailHtml}</td>
+                <td class="p-3"><p class="text-sm font-medium text-slate-700">${user.name}</p>${emailHtml}${lineBindHtml}</td>
                 <td class="p-3 text-xs font-bold text-slate-500">${user.department || '-'}</td>
                 <td class="p-3 text-center"><span class="px-2 py-1 rounded text-[10px] font-bold ${tierColor}">${tierText}</span></td>
                 <td class="p-3 text-center">${regUnlockedBadge}</td>
@@ -2034,6 +2037,77 @@ async function handleSaveUser(e) {
     }
 }
 
+function updateUserFormLineSection(user) {
+    const box = document.getElementById('user-form-line-box');
+    const badge = document.getElementById('user-form-line-status-badge');
+    const hint = document.getElementById('user-form-line-hint');
+    const btn = document.getElementById('user-form-unbind-line-btn');
+    if (!box || !badge || !hint || !btn) return;
+
+    if (!user) {
+        box.classList.add('hidden');
+        btn.classList.add('hidden');
+        btn.dataset.username = '';
+        return;
+    }
+
+    box.classList.remove('hidden');
+    const isBound = Boolean(user.lineUserId && String(user.lineUserId).trim());
+    if (isBound) {
+        badge.className = 'inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700';
+        badge.textContent = '🟢 ผูกบัญชี LINE แล้ว';
+        hint.textContent = 'หากพนักงานเปลี่ยนเครื่องหรือบัญชี LINE กดปุ่มเพื่อปลดการผูกเดิม';
+        btn.classList.remove('hidden');
+        btn.dataset.username = user.username;
+    } else {
+        badge.className = 'inline-flex items-center gap-1.5 text-xs font-bold text-slate-500';
+        badge.textContent = '⚪ ยังไม่ผูกบัญชี LINE';
+        hint.textContent = 'เมื่อพนักงานเข้าผ่าน LINE LIFF ระบบจะผูกให้อัตโนมัติ';
+        btn.classList.add('hidden');
+        btn.dataset.username = '';
+    }
+}
+
+function handleUnbindUserLine(username, triggerBtn = null) {
+    if (!username) return;
+    if (triggerBtn && (triggerBtn.disabled || triggerBtn.dataset.isProcessing === 'true')) return;
+    if (triggerBtn) triggerBtn.dataset.isProcessing = 'true';
+
+    showConfirmModal(
+        `ยืนยันการปลดการผูกบัญชี LINE ของ "${username}" ใช่หรือไม่?\n(พนักงานจะต้องล็อกอินผูก LINE ใหม่เมื่อเปิดผ่าน LIFF ครั้งถัดไป)`,
+        async () => {
+            const origText = triggerBtn ? triggerBtn.innerHTML : '';
+            if (triggerBtn) {
+                triggerBtn.disabled = true;
+                triggerBtn.innerHTML = 'กำลังปลด...';
+            }
+            try {
+                await apiCall(`/api/users/${encodeURIComponent(username)}/unbind-line`, 'POST', {
+                    adminUser: AppState.currentUser.username
+                });
+                const localUser = (AppState.allUsersData || []).find(u => u.username === username);
+                if (localUser) localUser.lineUserId = '';
+                renderUsersTable();
+                if (AppState.currentEditUser === username) {
+                    updateUserFormLineSection(localUser || { username, lineUserId: '' });
+                }
+                showNotification(`ปลดการผูกบัญชี LINE ของ ${username} สำเร็จ`, 'success');
+            } catch (err) {
+                showNotification(err.message || 'ปลดการผูก LINE ไม่สำเร็จ', 'error');
+            } finally {
+                if (triggerBtn) {
+                    triggerBtn.disabled = false;
+                    triggerBtn.innerHTML = origText;
+                    triggerBtn.dataset.isProcessing = 'false';
+                }
+            }
+        },
+        () => {
+            if (triggerBtn) triggerBtn.dataset.isProcessing = 'false';
+        }
+    );
+}
+
 function populateUserForm(username) {
     const user = AppState.allUsersData.find(u => u.username === username);
     if (user) {
@@ -2068,7 +2142,8 @@ function populateUserForm(username) {
         
         // อนุญาตให้แก้ไข Username ได้แล้ว
         document.getElementById('user-form-username').disabled = false;
-        AppState.currentEditUser = user.username; 
+        AppState.currentEditUser = user.username;
+        updateUserFormLineSection(user);
         
         const modalTitle = document.getElementById('user-modal-title');
         if (modalTitle) modalTitle.innerHTML = '<span class="text-xl">✏️</span> แก้ไขผู้ใช้งาน: <span class="text-indigo-200 ml-1">' + user.username + '</span>';
@@ -2098,6 +2173,7 @@ function clearUserForm() {
     if (document.getElementById('head-dept-search-input')) document.getElementById('head-dept-search-input').value = '';
     if (document.getElementById('head-custom-dept-input')) document.getElementById('head-custom-dept-input').value = '';
     renderHeadDepartmentsSelector();
+    updateUserFormLineSection(null);
     
     const modalTitle = document.getElementById('user-modal-title');
     if (modalTitle) modalTitle.innerHTML = '<span class="text-xl">👤</span> เพิ่มผู้ใช้งานใหม่';
@@ -2726,6 +2802,10 @@ function setupAdminEventListeners() {
         document.getElementById('btn-open-user-modal')?.addEventListener('click', () => { clearUserForm(); openModalAnimation(document.getElementById('user-management-modal')); });
     document.getElementById('close-user-modal-btn')?.addEventListener('click', closeUserModal);
     document.getElementById('user-management-modal')?.addEventListener('click', (e) => { if (e.target.id === 'user-management-modal') closeUserModal(); });
+    document.getElementById('user-form-unbind-line-btn')?.addEventListener('click', (e) => {
+        const btn = e.currentTarget;
+        if (btn.dataset.username) handleUnbindUserLine(btn.dataset.username, btn);
+    });
     document.getElementById('user-form-is-head')?.addEventListener('change', renderHeadDepartmentsSelector);
     document.getElementById('user-form-department')?.addEventListener('input', renderHeadDepartmentsSelector);
     document.getElementById('head-dept-search-input')?.addEventListener('input', renderHeadDepartmentsSelector);
@@ -3202,6 +3282,10 @@ function setupAdminEventListeners() {
         }
         
         // 👥 User Management Actions
+        else if (e.target.matches('.unbind-line-btn') || e.target.closest('.unbind-line-btn')) {
+            const btn = e.target.closest('.unbind-line-btn');
+            handleUnbindUserLine(btn.dataset.username, btn);
+        }
         else if (e.target.matches('.edit-user-btn') || e.target.closest('.edit-user-btn')) populateUserForm(e.target.closest('.edit-user-btn').dataset.username);
         else if (e.target.matches('.reset-password-btn') || e.target.closest('.reset-password-btn')) {
             const btn = e.target.closest('.reset-password-btn'); 

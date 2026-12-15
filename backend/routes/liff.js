@@ -52,6 +52,15 @@ router.post('/bind', async (req, res) => {
 
         if (user.status !== 'active') return res.status(403).json({ error: 'บัญชีนี้ถูกระงับการใช้งาน' });
 
+        // ป้องกันการผูก LINE ซ้ำกับบัญชีพนักงานอื่น หรือรหัสพนักงานที่มีบัญชี LINE อื่นผูกอยู่แล้ว
+        const existingOwner = await User.findOne({ lineUserId, username: { $ne: user.username } }).select('username').lean();
+        if (existingOwner) {
+            return res.status(409).json({ error: 'บัญชี LINE นี้ถูกผูกไว้กับรหัสพนักงานอื่นแล้ว กรุณาติดต่อ Admin เพื่อปลดการผูก LINE เดิมก่อน' });
+        }
+        if (user.lineUserId && user.lineUserId !== lineUserId) {
+            return res.status(409).json({ error: 'รหัสพนักงานนี้ถูกผูกไว้กับบัญชี LINE อื่นแล้ว กรุณาติดต่อ Admin เพื่อปลดการผูก LINE เดิมก่อน' });
+        }
+
         // ผูกบัญชี LINE และอัปเกรดรหัสผ่านเป็น Hash หากยังเป็นแบบเดิม
         user.lineUserId = lineUserId;
         if (isLegacyPlaintextPassword(user.password)) {

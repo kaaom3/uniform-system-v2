@@ -558,6 +558,32 @@ app.post('/api/users/:username/resign', async (req, res) => {
     }
 });
 
+app.post('/api/users/:username/unbind-line', async (req, res) => {
+    try {
+        const targetUsername = req.params.username;
+        const { adminUser } = req.body || {};
+        const actor = req.authUser
+            ? req.authUser
+            : (adminUser ? await User.findOne({ username: adminUser }).lean() : null);
+        if (!actor || actor.role !== 'admin') {
+            return res.status(403).json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถปลดการผูก LINE ได้' });
+        }
+
+        const user = await User.findOne({ username: targetUsername });
+        if (!user) return res.status(404).json({ error: 'ไม่พบผู้ใช้งานนี้' });
+        if (!user.lineUserId) {
+            return res.json({ success: true, alreadyUnbound: true, message: 'บัญชีนี้ยังไม่ได้ผูกกับ LINE' });
+        }
+
+        user.lineUserId = '';
+        await user.save();
+        await logAdminAction(actor.username || adminUser || 'Admin', 'User Management', `ปลดการผูกบัญชี LINE: ${targetUsername}`);
+        res.json({ success: true, message: 'ปลดการผูกบัญชี LINE สำเร็จ' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 app.delete('/api/users/:username', async (req, res) => {
     try {
         await User.findOneAndDelete({ username: req.params.username });
