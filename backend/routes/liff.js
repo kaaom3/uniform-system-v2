@@ -26,6 +26,7 @@ router.post('/login', async (req, res) => {
             headDepartments: Array.isArray(user.headDepartments) ? user.headDepartments : [],
             isHrApprover: user.isHrApprover === true,
             isExecutiveApprover: user.isExecutiveApprover === true,
+            execDepartments: Array.isArray(user.execDepartments) ? user.execDepartments : [],
             isT5Approver: user.isT5Approver === true,
             mustChangePassword: user.mustChangePassword,
             token: signSessionToken(user)
@@ -80,6 +81,7 @@ router.post('/bind', async (req, res) => {
             headDepartments: Array.isArray(user.headDepartments) ? user.headDepartments : [],
             isHrApprover: user.isHrApprover === true,
             isExecutiveApprover: user.isExecutiveApprover === true,
+            execDepartments: Array.isArray(user.execDepartments) ? user.execDepartments : [],
             isT5Approver: user.isT5Approver === true,
             mustChangePassword: user.mustChangePassword,
             token: signSessionToken(user)

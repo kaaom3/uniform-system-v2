@@ -725,7 +725,7 @@
                                     <select id="user-form-position" class="w-full py-2 px-3 bg-blue-50 border border-blue-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 font-bold text-[#0054a8]">
                                         <option value="Tier1_Staff">T1: Staff/Sup (ฟรี 4 สิทธิ์ - ผ่านหัวหน้า)</option>
                                         <option value="Tier2_Asst">T2: Asst Manager (ฟรี 5 สิทธิ์ - ผ่านหัวหน้า)</option>
-                                        <option value="Tier2_Manager">T3: Manager (ฟรี 5 สิทธิ์ - ผู้บริหารอนุมัติ)</option>
+                                        <option value="Tier2_Manager">T3: Manager (ฟรี 5 สิทธิ์ - ผ่าน Director → HR หรือส่ง T5)</option>
                                         <option value="Tier3_Director">T4: Director (ไม่จำกัดสิทธิ์ - ผู้อนุมัติระดับ T5 อนุมัติ)</option>
                                         <option value="Tier5_VIP">T5: ระดับพิเศษ (ไม่จำกัดสิทธิ์ - ผู้อนุมัติระดับพิเศษ)</option>
                                     </select>
@@ -808,8 +808,8 @@
                                         <div class="flex items-center gap-3">
                                             <div class="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-600 group-hover:scale-110 transition-transform"><svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M2.166 4.999A11.954 11.954 0 0010 1.944 11.954 11.954 0 0017.834 5c.11.65.166 1.32.166 2.001 0 5.225-3.34 9.67-8 11.317C5.34 16.67 2 12.225 2 7c0-.682.057-1.35.166-2.001zm11.541 3.708a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path></svg></div>
                                             <div>
-                                                <div class="text-sm font-bold text-indigo-700">ผู้อนุมัติระดับผู้บริหาร (T3 Manager)</div>
-                                                <div class="text-[10px] text-slate-500">อนุมัติคำขอของ T3 (Manager) จบในขั้นเดียว</div>
+                                                <div class="text-sm font-bold text-indigo-700">ผู้อนุมัติระดับผู้บริหาร (Director / T3)</div>
+                                                <div class="text-[10px] text-slate-500">อนุมัติคำขอ Manager ประจำแผนก (ขั้นที่ 1 ก่อนส่ง HR) — เลือกได้หลายแผนก</div>
                                             </div>
                                         </div>
                                         <div class="relative">
@@ -817,6 +817,30 @@
                                             <div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
                                         </div>
                                     </label>
+
+                                    <!-- แผนกที่ Director ดูแลเพิ่มเติม (แสดงเมื่อเปิดสิทธิ์ผู้อนุมัติระดับผู้บริหาร) -->
+                                    <div id="exec-departments-section" class="hidden ml-2 p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200/80 space-y-2.5">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <div>
+                                                <p class="text-xs font-bold text-indigo-900">แผนกที่ผู้บริหาร (Director) ดูแลอนุมัติ Manager</p>
+                                                <p class="text-[10px] text-indigo-700/80">แผนกหลักจะถูกรวมให้อัตโนมัติ สามารถติ๊กเพิ่มแผนกอื่นได้</p>
+                                            </div>
+                                            <span id="exec-departments-count-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-200/80 text-indigo-900 whitespace-nowrap">1 แผนก</span>
+                                        </div>
+                                        <div class="flex items-center gap-1.5 text-[11px] bg-white px-2.5 py-1.5 rounded-lg border border-indigo-200">
+                                            <span class="text-indigo-600 font-bold whitespace-nowrap">แผนกหลัก:</span>
+                                            <span id="exec-primary-dept-display" class="font-bold text-slate-700 truncate">-</span>
+                                            <span class="ml-auto text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded whitespace-nowrap">รวมอัตโนมัติ</span>
+                                        </div>
+                                        <div>
+                                            <input type="text" id="exec-dept-search-input" placeholder="ค้นหาชื่อแผนกเพิ่มเติม..." class="w-full px-2.5 py-1.5 text-xs bg-white border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400 mb-2">
+                                            <div id="exec-departments-checkbox-list" class="max-h-36 overflow-y-auto bg-white border border-indigo-200/80 rounded-lg p-2 space-y-1"></div>
+                                        </div>
+                                        <div class="flex gap-1.5 pt-1">
+                                            <input type="text" id="exec-custom-dept-input" placeholder="เพิ่มชื่อแผนกอื่น (ถ้ายังไม่มีในรายการ)" class="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400">
+                                            <button type="button" id="exec-add-custom-dept-btn" class="px-3 py-1.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors whitespace-nowrap shrink-0">+ เพิ่ม</button>
+                                        </div>
+                                    </div>
                                     
                                     <!-- Toggle Switch 1.6: T5 Approver (พิเศษ) -->
                                     <label class="flex items-center justify-between cursor-pointer group">

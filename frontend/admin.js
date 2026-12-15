@@ -33,7 +33,8 @@ const AppState = {
     stockSearchTerm: '',
     activeStockCategory: null, 
     currentDailyReportData: null,
-    selectedHeadDepartments: new Set()
+    selectedHeadDepartments: new Set(),
+    selectedExecDepartments: new Set()
 };
 
 // ============================================================================
@@ -385,27 +386,34 @@ async function loadWaterparkApprovals() {
             
             const today = new Date(); today.setHours(0,0,0,0); 
             const visitDateObj = new Date(req.visitDate); visitDateObj.setHours(0,0,0,0); 
-            const isEditable = visitDateObj > today && AppState.currentUser.isHrApprover === true && !req.isExecutiveApproval && !req.isT5Approval && req.status === 'Pending_HR';
+            const isEditable = visitDateObj > today && AppState.currentUser.isHrApprover === true && !req.isT5Approval && req.status === 'Pending_HR';
             
             const hasExpired = req.guests.some(g => g.isExpired);
             const urgentBadge = req.isUrgent ? `<span class="px-2 py-0.5 text-[9px] font-bold rounded-lg bg-red-100 text-red-700 border border-red-200 shadow-sm animate-pulse whitespace-nowrap ml-2">[ด่วนพิเศษ]</span>` : '';
 
-            // 💡 แก้ไขลอจิกการมองเห็นปุ่มอนุมัติ
+            // 💡 ลอจิกการมองเห็นปุ่มอนุมัติ (แยก T5 / HR ขั้น 2 / Director ขั้น 1 / หัวหน้า ขั้น 1)
             let canApprove = false;
             if (req.isT5Approval) {
                 if (req.status === 'Pending_Head' && AppState.currentUser.isT5Approver && req.username !== AppState.currentUser.username) {
                     canApprove = true;
                 }
-            } else if (req.isExecutiveApproval) {
-                // รายการ T3/T4: อนุมัติได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น (Admin/HR ดูได้อย่างเดียว)
-                if (req.status === 'Pending_Head' && AppState.currentUser.isExecutiveApprover && req.username !== AppState.currentUser.username) {
+            } else if (req.status === 'Pending_HR') {
+                // ขั้นที่ 2: หัวหน้าหรือ Director อนุมัติแล้ว -> เฉพาะผู้อนุมัติฝ่ายบุคคล (HR) เท่านั้นที่อนุมัติจบได้
+                if (AppState.currentUser.isHrApprover === true && req.username !== AppState.currentUser.username) canApprove = true;
+            } else if (req.isExecutiveApproval && req.status === 'Pending_Head') {
+                // ขั้นที่ 1 สำหรับ Manager ที่มี Director: เฉพาะ Director ที่ดูแลแผนกนี้เท่านั้น
+                const isAssignedExec = req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username);
+                const execManagedDepts = AppState.currentUser.isExecutiveApprover
+                    ? [AppState.currentUser.department, ...(Array.isArray(AppState.currentUser.execDepartments) ? AppState.currentUser.execDepartments : [])]
+                        .map(d => String(d || '').trim())
+                        .filter(Boolean)
+                    : [];
+                const isDeptExec = AppState.currentUser.isExecutiveApprover && execManagedDepts.includes(String(req.department || '').trim()) && req.username !== AppState.currentUser.username;
+                if ((isAssignedExec || isDeptExec) && AppState.currentUser.isExecutiveApprover && req.username !== AppState.currentUser.username) {
                     canApprove = true;
                 }
-            } else if (req.status === 'Pending_HR') {
-                // ขั้นที่ 2: หัวหน้าอนุมัติแล้ว -> เฉพาะผู้มีสิทธิ์ "ผู้อนุมัติฝ่ายบุคคล (HR)" เท่านั้นที่อนุมัติได้ (Admin ทั่วไปดูได้อย่างเดียว)
-                if (AppState.currentUser.isHrApprover === true && req.username !== AppState.currentUser.username) canApprove = true;
             } else if (req.status === 'Pending_Head') {
-                // ขั้นที่ 1: รอหัวหน้าแผนกอนุมัติก่อน (HR/Admin ทั่วไปยังกดอนุมัติไม่ได้)
+                // ขั้นที่ 1 สำหรับ Staff / Asst: รอหัวหน้าแผนกอนุมัติก่อน (HR/Admin ทั่วไปยังกดอนุมัติไม่ได้)
                 const isAssignedHead = req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username);
                 const headManagedDepts = AppState.currentUser.isHeadApprover
                     ? [AppState.currentUser.department, ...(Array.isArray(AppState.currentUser.headDepartments) ? AppState.currentUser.headDepartments : [])]
@@ -1702,6 +1710,7 @@ function onUsersReceived(users) {
             AppState.currentUser.headDepartments = Array.isArray(me.headDepartments) ? me.headDepartments : [];
             AppState.currentUser.isHrApprover = me.isHrApprover === true;
             AppState.currentUser.isExecutiveApprover = me.isExecutiveApprover === true;
+            AppState.currentUser.execDepartments = Array.isArray(me.execDepartments) ? me.execDepartments : [];
             AppState.currentUser.isT5Approver = me.isT5Approver === true;
             try { sessionStorage.setItem('currentUser', JSON.stringify(AppState.currentUser)); } catch (_) {}
         }
@@ -1803,7 +1812,20 @@ function renderUsersTable() {
                 }
             }
             if (user.isHrApprover) approverBadges.push('<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-300">ฝ่ายบุคคล (HR)</span>');
-            if (user.isExecutiveApprover) approverBadges.push('<span class="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded text-[10px] font-bold border border-indigo-200 whitespace-nowrap">อนุมัติ T3 (Mgr)</span>');
+            if (user.isExecutiveApprover) {
+                const primaryDept = String(user.department || '').trim();
+                const extraExecDepts = (Array.isArray(user.execDepartments) ? user.execDepartments : [])
+                    .map(d => String(d || '').trim())
+                    .filter(d => d && d !== primaryDept);
+                const escapeSafe = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                if (extraExecDepts.length > 0) {
+                    const allExecDepts = primaryDept ? [primaryDept, ...extraExecDepts] : extraExecDepts;
+                    approverBadges.push(`<span class="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded text-[10px] font-bold border border-indigo-200 whitespace-nowrap" title="แผนกที่ดูแล (Director): ${escapeSafe(allExecDepts.join(', '))}">อนุมัติ T3 (+${extraExecDepts.length} แผนก)</span>`);
+                    approverBadges.push(`<span class="text-[9px] text-indigo-700 font-semibold max-w-[150px] truncate" title="แผนกเพิ่มเติม: ${escapeSafe(extraExecDepts.join(', '))}">+ ${escapeSafe(extraExecDepts.join(', '))}</span>`);
+                } else {
+                    approverBadges.push('<span class="bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded text-[10px] font-bold border border-indigo-200 whitespace-nowrap">อนุมัติ T3 (Mgr)</span>');
+                }
+            }
             if (user.isT5Approver) approverBadges.push('<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded text-[10px] font-bold border border-amber-300 whitespace-nowrap">อนุมัติ T4/T5 (พิเศษ)</span>');
             const headBadge = approverBadges.length > 0 ? `<div class="flex flex-col items-center gap-1">${approverBadges.join('')}</div>` : `<span class="text-slate-400 text-[10px]">-</span>`;
             const regUnlockedBadge = user.waterparkRegUnlocked ? '<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-200">เปิด</span>' : '<span class="bg-slate-100 text-slate-400 px-2 py-0.5 rounded text-[10px] font-bold border border-slate-200">ปิด</span>';
@@ -1881,9 +1903,19 @@ function getAllKnownDepartments() {
                 if (d && String(d).trim() && String(d).trim() !== '-') deptSet.add(String(d).trim());
             });
         }
+        if (Array.isArray(u.execDepartments)) {
+            u.execDepartments.forEach(d => {
+                if (d && String(d).trim() && String(d).trim() !== '-') deptSet.add(String(d).trim());
+            });
+        }
     });
     if (AppState.selectedHeadDepartments instanceof Set) {
         AppState.selectedHeadDepartments.forEach(d => {
+            if (d && String(d).trim()) deptSet.add(String(d).trim());
+        });
+    }
+    if (AppState.selectedExecDepartments instanceof Set) {
+        AppState.selectedExecDepartments.forEach(d => {
             if (d && String(d).trim()) deptSet.add(String(d).trim());
         });
     }
@@ -1986,6 +2018,102 @@ function handleAddCustomHeadDepartment() {
     renderHeadDepartmentsSelector();
 }
 
+function renderExecDepartmentsSelector() {
+    const section = document.getElementById('exec-departments-section');
+    const isExecEl = document.getElementById('user-form-is-exec-approver');
+    if (!section || !isExecEl) return;
+
+    if (!isExecEl.checked) {
+        section.classList.add('hidden');
+        return;
+    }
+
+    section.classList.remove('hidden');
+    if (!(AppState.selectedExecDepartments instanceof Set)) {
+        AppState.selectedExecDepartments = new Set();
+    }
+
+    const primaryDept = document.getElementById('user-form-department')?.value.trim() || '';
+    if (primaryDept) AppState.selectedExecDepartments.delete(primaryDept);
+
+    const primaryDisplay = document.getElementById('exec-primary-dept-display');
+    if (primaryDisplay) {
+        primaryDisplay.textContent = primaryDept || 'ยังไม่ได้ระบุแผนกหลัก';
+    }
+
+    const countBadge = document.getElementById('exec-departments-count-badge');
+    const totalCount = (primaryDept && primaryDept !== '-' ? 1 : 0) + AppState.selectedExecDepartments.size;
+    if (countBadge) {
+        countBadge.textContent = `${totalCount} แผนก`;
+    }
+
+    const searchTerm = (document.getElementById('exec-dept-search-input')?.value || '').trim().toLowerCase();
+    const listEl = document.getElementById('exec-departments-checkbox-list');
+    if (!listEl) return;
+
+    const candidateDepts = getAllKnownDepartments().filter(d => d !== primaryDept && (!searchTerm || d.toLowerCase().includes(searchTerm)));
+    listEl.innerHTML = '';
+
+    if (candidateDepts.length === 0) {
+        const emptyMsg = document.createElement('p');
+        emptyMsg.className = 'text-[11px] text-slate-400 italic text-center py-2';
+        emptyMsg.textContent = searchTerm ? 'ไม่พบแผนกที่ค้นหา (สามารถพิมพ์เพิ่มด้านล่างได้)' : 'ยังไม่มีแผนกอื่นในระบบ (สามารถพิมพ์เพิ่มด้านล่างได้)';
+        listEl.appendChild(emptyMsg);
+        return;
+    }
+
+    candidateDepts.forEach(dept => {
+        const isChecked = AppState.selectedExecDepartments.has(dept);
+        const label = document.createElement('label');
+        label.className = `flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer text-xs transition-colors ${isChecked ? 'bg-indigo-100/80 text-indigo-900 font-bold' : 'hover:bg-slate-50 text-slate-700 font-medium'}`;
+
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300';
+        checkbox.value = dept;
+        checkbox.checked = isChecked;
+        checkbox.addEventListener('change', () => {
+            if (checkbox.checked) AppState.selectedExecDepartments.add(dept);
+            else AppState.selectedExecDepartments.delete(dept);
+            label.className = `flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer text-xs transition-colors ${checkbox.checked ? 'bg-indigo-100/80 text-indigo-900 font-bold' : 'hover:bg-slate-50 text-slate-700 font-medium'}`;
+            const curPrimary = document.getElementById('user-form-department')?.value.trim() || '';
+            const badgeEl = document.getElementById('exec-departments-count-badge');
+            if (badgeEl) {
+                const cnt = (curPrimary && curPrimary !== '-' ? 1 : 0) + AppState.selectedExecDepartments.size;
+                badgeEl.textContent = `${cnt} แผนก`;
+            }
+        });
+
+        const textSpan = document.createElement('span');
+        textSpan.className = 'truncate';
+        textSpan.textContent = dept;
+
+        label.appendChild(checkbox);
+        label.appendChild(textSpan);
+        listEl.appendChild(label);
+    });
+}
+
+function handleAddCustomExecDepartment() {
+    const input = document.getElementById('exec-custom-dept-input');
+    if (!input) return;
+    const val = input.value.trim();
+    if (!val) return;
+    const primaryDept = document.getElementById('user-form-department')?.value.trim() || '';
+    if (val === primaryDept) {
+        showNotification('แผนกนี้เป็นแผนกหลักของพนักงานอยู่แล้ว (รวมให้อัตโนมัติ)', 'error');
+        return;
+    }
+    if (!(AppState.selectedExecDepartments instanceof Set)) {
+        AppState.selectedExecDepartments = new Set();
+    }
+    AppState.selectedExecDepartments.add(val);
+    input.value = '';
+    const searchInput = document.getElementById('exec-dept-search-input');
+    if (searchInput) searchInput.value = '';
+    renderExecDepartmentsSelector();
+}
+
 async function handleSaveUser(e) {
     if(e) e.preventDefault(); 
     const btn = document.getElementById('save-user-btn');
@@ -1997,6 +2125,10 @@ async function handleSaveUser(e) {
     const isHeadChecked = document.getElementById('user-form-is-head') ? document.getElementById('user-form-is-head').checked : false;
     const selectedExtraDepts = isHeadChecked && AppState.selectedHeadDepartments instanceof Set
         ? [...AppState.selectedHeadDepartments].map(d => String(d || '').trim()).filter(d => d && d !== primaryDept)
+        : [];
+    const isExecChecked = document.getElementById('user-form-is-exec-approver') ? document.getElementById('user-form-is-exec-approver').checked : false;
+    const selectedExtraExecDepts = isExecChecked && AppState.selectedExecDepartments instanceof Set
+        ? [...AppState.selectedExecDepartments].map(d => String(d || '').trim()).filter(d => d && d !== primaryDept)
         : [];
 
     const userData = { 
@@ -2012,7 +2144,8 @@ async function handleSaveUser(e) {
         isHeadApprover: isHeadChecked,
         headDepartments: selectedExtraDepts,
         isHrApprover: document.getElementById('user-form-is-hr-approver') ? document.getElementById('user-form-is-hr-approver').checked : false,
-        isExecutiveApprover: document.getElementById('user-form-is-exec-approver') ? document.getElementById('user-form-is-exec-approver').checked : false,
+        isExecutiveApprover: isExecChecked,
+        execDepartments: selectedExtraExecDepts,
         isT5Approver: document.getElementById('user-form-is-t5-approver') ? document.getElementById('user-form-is-t5-approver').checked : false,
         waterparkRegUnlocked: document.getElementById('user-form-reg-unlocked') ? document.getElementById('user-form-reg-unlocked').checked : false
     };
@@ -2157,6 +2290,14 @@ function populateUserForm(username) {
         if (document.getElementById('head-dept-search-input')) document.getElementById('head-dept-search-input').value = '';
         if (document.getElementById('head-custom-dept-input')) document.getElementById('head-custom-dept-input').value = '';
         renderHeadDepartmentsSelector();
+        AppState.selectedExecDepartments = new Set(
+            (Array.isArray(user.execDepartments) ? user.execDepartments : [])
+                .map(d => String(d || '').trim())
+                .filter(d => d && d !== primaryDept)
+        );
+        if (document.getElementById('exec-dept-search-input')) document.getElementById('exec-dept-search-input').value = '';
+        if (document.getElementById('exec-custom-dept-input')) document.getElementById('exec-custom-dept-input').value = '';
+        renderExecDepartmentsSelector();
         
         // อนุญาตให้แก้ไข Username ได้แล้ว
         document.getElementById('user-form-username').disabled = false;
@@ -2193,6 +2334,10 @@ function clearUserForm() {
     if (document.getElementById('head-dept-search-input')) document.getElementById('head-dept-search-input').value = '';
     if (document.getElementById('head-custom-dept-input')) document.getElementById('head-custom-dept-input').value = '';
     renderHeadDepartmentsSelector();
+    AppState.selectedExecDepartments = new Set();
+    if (document.getElementById('exec-dept-search-input')) document.getElementById('exec-dept-search-input').value = '';
+    if (document.getElementById('exec-custom-dept-input')) document.getElementById('exec-custom-dept-input').value = '';
+    renderExecDepartmentsSelector();
     updateUserFormLineSection(null);
     
     const modalTitle = document.getElementById('user-modal-title');
@@ -2827,14 +2972,26 @@ function setupAdminEventListeners() {
         if (btn.dataset.username) handleUnbindUserLine(btn.dataset.username, btn);
     });
     document.getElementById('user-form-is-head')?.addEventListener('change', renderHeadDepartmentsSelector);
+    document.getElementById('user-form-is-exec-approver')?.addEventListener('change', renderExecDepartmentsSelector);
     document.getElementById('user-form-position')?.addEventListener('change', updateManagerT5OptionVisibility);
-    document.getElementById('user-form-department')?.addEventListener('input', renderHeadDepartmentsSelector);
+    document.getElementById('user-form-department')?.addEventListener('input', () => {
+        renderHeadDepartmentsSelector();
+        renderExecDepartmentsSelector();
+    });
     document.getElementById('head-dept-search-input')?.addEventListener('input', renderHeadDepartmentsSelector);
     document.getElementById('head-add-custom-dept-btn')?.addEventListener('click', handleAddCustomHeadDepartment);
     document.getElementById('head-custom-dept-input')?.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
             e.preventDefault();
             handleAddCustomHeadDepartment();
+        }
+    });
+    document.getElementById('exec-dept-search-input')?.addEventListener('input', renderExecDepartmentsSelector);
+    document.getElementById('exec-add-custom-dept-btn')?.addEventListener('click', handleAddCustomExecDepartment);
+    document.getElementById('exec-custom-dept-input')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            handleAddCustomExecDepartment();
         }
     });
 

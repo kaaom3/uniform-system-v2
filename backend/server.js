@@ -315,6 +315,7 @@ app.post('/api/auth/login', async (req, res) => {
             headDepartments: Array.isArray(user.headDepartments) ? user.headDepartments : [], // แผนกเพิ่มเติมที่หัวหน้าดูแล
             isHrApprover: user.isHrApprover === true, // ส่งสถานะผู้อนุมัติ HR (แยกจาก Admin)
             isExecutiveApprover: user.isExecutiveApprover === true, // ส่งสถานะผู้อนุมัติระดับผู้บริหาร
+            execDepartments: Array.isArray(user.execDepartments) ? user.execDepartments : [], // แผนกเพิ่มเติมที่ Director ดูแล
             isT5Approver: user.isT5Approver === true, // ส่งสถานะผู้อนุมัติระดับ T5 (พิเศษ)
             mustChangePassword: user.mustChangePassword,
             token: signSessionToken(user)
@@ -410,6 +411,17 @@ app.post('/api/users', async (req, res) => {
             )];
         } else {
             payload.headDepartments = [];
+        }
+        if (payload.isExecutiveApprover) {
+            const primaryDept = String(payload.department || '').trim();
+            const rawExecDepts = Array.isArray(payload.execDepartments) ? payload.execDepartments : [];
+            payload.execDepartments = [...new Set(
+                rawExecDepts
+                    .map(d => String(d || '').trim())
+                    .filter(d => d && d !== primaryDept)
+            )];
+        } else {
+            payload.execDepartments = [];
         }
         payload.useT5Approval = payload.positionLevel === 'Tier2_Manager' && payload.useT5Approval === true;
 

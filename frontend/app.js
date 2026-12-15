@@ -517,12 +517,19 @@ function renderWaterparkDashboardWidget(requests) {
             if (req.status === 'Pending_Head' && AppState.currentUser.isT5Approver && req.username !== AppState.currentUser.username) {
                 canApprove = true;
             }
-        } else if (req.isExecutiveApproval) {
-            if (req.status === 'Pending_Head' && AppState.currentUser.isExecutiveApprover && req.username !== AppState.currentUser.username) {
-                canApprove = true;
-            }
         } else if (req.status === 'Pending_HR') {
             if (AppState.currentUser.isHrApprover === true && req.username !== AppState.currentUser.username) canApprove = true;
+        } else if (req.isExecutiveApproval && req.status === 'Pending_Head') {
+            const isAssignedExec = req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username);
+            const execManagedDepts = AppState.currentUser.isExecutiveApprover
+                ? [AppState.currentUser.department, ...(Array.isArray(AppState.currentUser.execDepartments) ? AppState.currentUser.execDepartments : [])]
+                    .map(d => String(d || '').trim())
+                    .filter(Boolean)
+                : [];
+            const isDeptExec = AppState.currentUser.isExecutiveApprover && execManagedDepts.includes(String(req.department || '').trim()) && req.username !== AppState.currentUser.username;
+            if ((isAssignedExec || isDeptExec) && AppState.currentUser.isExecutiveApprover && req.username !== AppState.currentUser.username) {
+                canApprove = true;
+            }
         } else if (req.status === 'Pending_Head') {
             const isAssignedHead = req.headApprover && req.headApprover.split(',').includes(AppState.currentUser.username);
             const headManagedDepts = AppState.currentUser.isHeadApprover

@@ -159,6 +159,21 @@ function getHeadManagedDepartments(userDoc) {
     return [...depts];
 }
 
+function getExecManagedDepartments(userDoc) {
+    if (!userDoc || !userDoc.isExecutiveApprover) return [];
+    const depts = new Set();
+    if (userDoc.department && String(userDoc.department).trim()) {
+        depts.add(String(userDoc.department).trim());
+    }
+    if (Array.isArray(userDoc.execDepartments)) {
+        userDoc.execDepartments.forEach(d => {
+            const trimmed = String(d || '').trim();
+            if (trimmed) depts.add(trimmed);
+        });
+    }
+    return [...depts];
+}
+
 async function resolveBookingApprovers(tier, username, department, useT5Approval = false) {
     let headUsers = [];
     let initialStatus = 'Pending_HR';
@@ -166,24 +181,41 @@ async function resolveBookingApprovers(tier, username, department, useT5Approval
     let isExecutiveApproval = false;
     let isT5Approval = false;
 
+    const findT5Approvers = async () => User.find({
+        isT5Approver: true,
+        username: { $ne: username },
+        status: { $ne: 'inactive' }
+    });
+
     if (tier === 'Tier5_VIP' || tier === 'Tier3_Director' || (tier === 'Tier2_Manager' && useT5Approval === true)) {
         isT5Approval = true;
         initialStatus = 'Pending_Head';
-        headUsers = await User.find({
-            isT5Approver: true,
-            username: { $ne: username },
-            status: { $ne: 'inactive' }
-        });
+        headUsers = await findT5Approvers();
         headUsername = headUsers.map(hu => hu.username).join(',');
     } else if (tier === 'Tier2_Manager') {
-        isExecutiveApproval = true;
-        initialStatus = 'Pending_Head';
-        headUsers = await User.find({
-            isExecutiveApprover: true,
-            username: { $ne: username },
-            status: { $ne: 'inactive' }
-        });
-        headUsername = headUsers.map(hu => hu.username).join(',');
+        const targetDept = String(department || '').trim();
+        if (targetDept) {
+            headUsers = await User.find({
+                isExecutiveApprover: true,
+                username: { $ne: username },
+                status: { $ne: 'inactive' },
+                $or: [
+                    { department: targetDept },
+                    { execDepartments: targetDept }
+                ]
+            });
+        }
+        if (headUsers.length > 0) {
+            isExecutiveApproval = true;
+            initialStatus = 'Pending_Head';
+            headUsername = headUsers.map(hu => hu.username).join(',');
+        } else {
+            // แผนกนี้ไม่มี Director (ผู้อนุมัติระดับผู้บริหาร) ดูแล -> ส่งต่อไปยังผู้อนุมัติระดับ T5 (พิเศษ) อัตโนมัติ
+            isT5Approval = true;
+            initialStatus = 'Pending_Head';
+            headUsers = await findT5Approvers();
+            headUsername = headUsers.map(hu => hu.username).join(',');
+        }
     } else {
         const targetDept = String(department || '').trim();
         if (targetDept) {
@@ -224,15 +256,26 @@ async function verifyWaterparkApprovalActor(booking, actorUsername) {
         }
         return { ok: true, actorUser };
     }
-    if (booking.isExecutiveApproval) {
-        if (booking.status !== 'Pending_Head') {
-            return { ok: false, status: 400, message: 'รายการนี้ถูกดำเนินการไปแล้ว' };
-        }
-        if (!actorUser || !actorUser.isExecutiveApprover) {
-            return { ok: false, status: 403, message: 'รายการระดับ T3 (Manager) ดำเนินการได้เฉพาะผู้บริหารผู้อนุมัติเท่านั้น' };
+    if (booking.isExecutiveApproval && booking.status === 'Pending_Head') {
+        if (!actorUser || !actorUser.isExecutiveApprover || actorUser.status === 'inactive') {
+            return { ok: false, status: 403, message: 'ต้องรอผู้อนุมัติระดับผู้บริหาร (Director) ประจำแผนกอนุมัติก่อน HR จึงจะดำเนินการได้' };
         }
         if (actorUser.username === booking.username) {
             return { ok: false, status: 403, message: 'ไม่สามารถดำเนินการคำขอของตนเองได้' };
+        }
+        const assignedExecs = (booking.headApprover || '').split(',').map(x => x.trim()).filter(Boolean);
+        const isAssignedExec = assignedExecs.includes(actorUsername);
+        let isDeptExec = false;
+        if (!isAssignedExec) {
+            const managedExecDepts = getExecManagedDepartments(actorUser);
+            const reqUser = await User.findOne({ username: booking.username }).lean();
+            const targetDept = String(reqUser?.department || booking.department || '').trim();
+            if (targetDept && managedExecDepts.includes(targetDept)) {
+                isDeptExec = true;
+            }
+        }
+        if (!isAssignedExec && !isDeptExec) {
+            return { ok: false, status: 403, message: 'รายการนี้ดำเนินการได้เฉพาะผู้บริหาร (Director) ที่ดูแลแผนกนี้เท่านั้น' };
         }
         return { ok: true, actorUser };
     }
@@ -399,20 +442,20 @@ router.get('/email-action', async (req, res) => {
         }
 
         if (action === 'APPROVE') {
-            if (booking.isT5Approval || booking.isExecutiveApproval) {
+            if (booking.isT5Approval) {
                 booking.status = 'Approved';
                 booking.hrApprover = headUser;
-                const emailNote = booking.isT5Approval
-                    ? 'ผู้อนุมัติระดับ T5 อนุมัติผ่าน Email (อนุมัติสมบูรณ์ทันที)'
-                    : 'ผู้บริหารอนุมัติผ่าน Email (อนุมัติสมบูรณ์ทันที)';
-                booking.approvalHistory.push({ action: 'HR_APPROVED', actor: headUser, note: emailNote });
+                booking.approvalHistory.push({ action: 'HR_APPROVED', actor: headUser, note: 'ผู้อนุมัติระดับ T5 อนุมัติผ่าน Email (อนุมัติสมบูรณ์ทันที)' });
                 await booking.save();
                 return res.send(renderHtml('✅ อนุมัติสมบูรณ์!', `คุณได้อนุมัติคำขอของ <b>${booking.username}</b> เรียบร้อยแล้ว<br>รายการได้รับอนุมัติสมบูรณ์ทันที (ไม่ต้องรอ HR อนุมัติซ้ำ)`, '#10b981'));
             }
             booking.status = 'Pending_HR';
-            booking.approvalHistory.push({ action: 'HEAD_APPROVED', actor: headUser, note: 'หัวหน้าอนุมัติผ่าน Email (One-Click)' });
+            const step1EmailNote = booking.isExecutiveApproval
+                ? 'ผู้บริหาร (Director) อนุมัติผ่าน Email (ส่งต่อฝ่ายบุคคล)'
+                : 'หัวหน้าอนุมัติผ่าน Email (One-Click)';
+            booking.approvalHistory.push({ action: 'HEAD_APPROVED', actor: headUser, note: step1EmailNote });
             await booking.save();
-            return res.send(renderHtml('✅ อนุมัติสำเร็จ!', `คุณได้อนุมัติคำขอของ <b>${booking.username}</b> เรียบร้อยแล้ว<br>ระบบได้ส่งเรื่องต่อให้ HR ดำเนินการ`, '#10b981'));
+            return res.send(renderHtml('✅ อนุมัติสำเร็จ!', `คุณได้อนุมัติคำขอของ <b>${booking.username}</b> เรียบร้อยแล้ว<br>ระบบได้ส่งเรื่องต่อให้ฝ่ายบุคคล (HR) ดำเนินการ`, '#10b981'));
         } 
         else if (action === 'REJECT') {
             booking.status = 'Rejected';
@@ -1060,7 +1103,22 @@ router.get('/approvals/pending', async (req, res) => {
                 }
             }
             if (actorDoc && actorDoc.isExecutiveApprover) {
-                orConds.push({ status: 'Pending_Head', isExecutiveApproval: true, username: { $ne: username } });
+                const managedExecDepts = getExecManagedDepartments(actorDoc);
+                if (managedExecDepts.length > 0) {
+                    const execDeptUsers = await User.find({
+                        department: { $in: managedExecDepts },
+                        username: { $ne: username }
+                    }).select('username').lean();
+                    const execDeptUsernames = execDeptUsers.map(u => u.username);
+                    if (execDeptUsernames.length > 0) {
+                        orConds.push({
+                            status: 'Pending_Head',
+                            isExecutiveApproval: true,
+                            isT5Approval: { $ne: true },
+                            username: { $in: execDeptUsernames }
+                        });
+                    }
+                }
             }
             if (actorDoc && actorDoc.isT5Approver) {
                 orConds.push({ status: 'Pending_Head', isT5Approval: true, username: { $ne: username } });
@@ -1146,18 +1204,19 @@ router.post('/approvals/action', async (req, res) => {
                 return res.status(400).json({ error: 'ไม่อนุมัติ: มีผู้ติดตามที่บัตรประชาชนหมดอายุ กรุณาคลิก "ให้แก้ไขใหม่" แทน' });
             }
 
-            if (booking.isT5Approval || booking.isExecutiveApproval || booking.status === 'Pending_HR') {
+            if (booking.isT5Approval || booking.status === 'Pending_HR') {
                 booking.status = 'Approved';
                 booking.hrApprover = adminUser;
                 const approveNote = booking.isT5Approval
                     ? 'ผู้อนุมัติระดับ T5 อนุมัติสมบูรณ์ทันที'
-                    : booking.isExecutiveApproval
-                        ? 'ผู้บริหารอนุมัติสมบูรณ์ทันที'
-                        : 'ฝ่ายบุคคล (HR) อนุมัติขั้นสุดท้าย';
+                    : 'ฝ่ายบุคคล (HR) อนุมัติขั้นสุดท้าย';
                 booking.approvalHistory.push({ action: 'HR_APPROVED', actor: adminUser, note: approveNote });
             } else {
                 booking.status = 'Pending_HR';
-                booking.approvalHistory.push({ action: 'HEAD_APPROVED', actor: adminUser, note: 'หัวหน้าแผนกตรวจสอบและอนุมัติแล้ว' });
+                const step1Note = booking.isExecutiveApproval
+                    ? 'ผู้บริหาร (Director) ตรวจสอบและอนุมัติแล้ว (ส่งต่อฝ่ายบุคคล)'
+                    : 'หัวหน้าแผนกตรวจสอบและอนุมัติแล้ว';
+                booking.approvalHistory.push({ action: 'HEAD_APPROVED', actor: adminUser, note: step1Note });
             }
         } else {
             return res.status(400).json({ error: 'คำสั่ง action ไม่ถูกต้อง' });
