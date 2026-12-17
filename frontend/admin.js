@@ -62,6 +62,7 @@ function handleTabClick(tabName) {
         fetchMonthlyWaterparkReport();
     } else if (tabName === 'settings') {
         loadSystemSettings();
+        loadDatabaseBackups();
     }
 }
 
@@ -4249,6 +4250,137 @@ function bindStockReportAndSettingsButtons() {
                 saveSettingsBtn.dataset.isProcessing = 'false';
             }
         });
+    }
+
+    const runBackupBtn = document.getElementById('run-db-backup-btn');
+    if (runBackupBtn && runBackupBtn.dataset.listenerAttached !== 'true') {
+        runBackupBtn.dataset.listenerAttached = 'true';
+        runBackupBtn.addEventListener('click', handleRunDatabaseBackup);
+    }
+
+    const refreshBackupBtn = document.getElementById('refresh-db-backups-btn');
+    if (refreshBackupBtn && refreshBackupBtn.dataset.listenerAttached !== 'true') {
+        refreshBackupBtn.dataset.listenerAttached = 'true';
+        refreshBackupBtn.addEventListener('click', loadDatabaseBackups);
+    }
+}
+
+function formatBackupBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function escapeBackupHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+async function loadDatabaseBackups() {
+    if (!AppState.currentUser || AppState.currentUser.role !== 'admin') return;
+    const listEl = document.getElementById('db-backups-list');
+    const metaEl = document.getElementById('db-backup-meta');
+    if (!listEl) return;
+
+    try {
+        const data = await apiCall('/api/admin/backups');
+        if (metaEl) {
+            const statusBadge = data.enabled
+                ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700 mr-1.5">เปิดอัตโนมัติ</span>`
+                : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 mr-1.5">ปิดอัตโนมัติ</span>`;
+            const scheduleHint = data.cronSchedule === '0 2 * * *' ? 'ทุกวัน เวลา 02:00 น.' : `Cron: ${escapeBackupHtml(data.cronSchedule)}`;
+            metaEl.innerHTML = `${statusBadge} กำหนดเวลา: <b>${scheduleHint}</b> (เวลาไทย) • เก็บย้อนหลัง <b>${Number(data.retentionDays) || 30} วัน</b> • ทั้งหมด <b>${(data.backups || []).length} ไฟล์</b>`;
+        }
+
+        const backups = Array.isArray(data.backups) ? data.backups : [];
+        if (backups.length === 0) {
+            listEl.innerHTML = '<div class="text-center py-6 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs text-slate-500">ยังไม่มีไฟล์สำรองข้อมูล — กดปุ่ม <b>"สำรองข้อมูลทันที"</b> เพื่อสร้างไฟล์สำรองแรกได้เลยครับ</div>';
+            return;
+        }
+
+        const rows = backups.slice(0, 15).map(b => {
+            const safeName = escapeBackupHtml(b.filename);
+            const dateText = new Date(b.createdAt).toLocaleString('th-TH', {
+                timeZone: 'Asia/Bangkok',
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+            const tag = b.filename.includes('_daily.')
+                ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded-md bg-sky-50 text-sky-700 border border-sky-200">อัตโนมัติรายวัน</span>'
+                : b.filename.includes('_pre-restore.')
+                    ? '<span class="px-2 py-0.5 text-[10px] font-bold rounded-md bg-amber-50 text-amber-700 border border-amber-200">ก่อนกู้คืน</span>'
+                    : '<span class="px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">สำรองเอง</span>';
+
+            return `
+                <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="px-3 py-2.5 text-xs font-mono text-slate-700 break-all">${safeName}</td>
+                    <td class="px-3 py-2.5 text-xs text-slate-600 whitespace-nowrap">${tag}</td>
+                    <td class="px-3 py-2.5 text-xs text-slate-600 whitespace-nowrap">${dateText} น.</td>
+                    <td class="px-3 py-2.5 text-xs font-bold text-slate-700 text-right whitespace-nowrap">${formatBackupBytes(b.sizeBytes)}</td>
+                    <td class="px-3 py-2.5 text-right whitespace-nowrap">
+                        <button type="button" class="db-backup-download-btn px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-lg text-xs transition-colors" data-filename="${safeName}">
+                            ⬇️ ดาวน์โหลด
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+
+        listEl.innerHTML = `
+            <div class="overflow-x-auto rounded-xl border border-slate-200">
+                <table class="min-w-full divide-y divide-slate-200">
+                    <thead class="bg-slate-50">
+                        <tr>
+                            <th class="px-3 py-2.5 text-left text-[11px] font-bold text-slate-500 uppercase">ชื่อไฟล์สำรอง</th>
+                            <th class="px-3 py-2.5 text-left text-[11px] font-bold text-slate-500 uppercase">ประเภท</th>
+                            <th class="px-3 py-2.5 text-left text-[11px] font-bold text-slate-500 uppercase">วัน-เวลา (ไทย)</th>
+                            <th class="px-3 py-2.5 text-right text-[11px] font-bold text-slate-500 uppercase">ขนาด</th>
+                            <th class="px-3 py-2.5 text-right text-[11px] font-bold text-slate-500 uppercase">จัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 bg-white">${rows}</tbody>
+                </table>
+            </div>
+        `;
+
+        listEl.querySelectorAll('.db-backup-download-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const fname = btn.dataset.filename;
+                if (fname) {
+                    downloadAuthenticatedCsv(`/api/admin/backups/download/${encodeURIComponent(fname)}`, fname);
+                }
+            });
+        });
+    } catch (err) {
+        listEl.innerHTML = `<p class="text-xs text-rose-500 text-center py-4">โหลดรายการสำรองข้อมูลไม่สำเร็จ: ${escapeBackupHtml(err.message)}</p>`;
+    }
+}
+
+async function handleRunDatabaseBackup() {
+    const btn = document.getElementById('run-db-backup-btn');
+    if (!btn || btn.dataset.isProcessing === 'true') return;
+    btn.dataset.isProcessing = 'true';
+    btn.disabled = true;
+    const orig = btn.innerHTML;
+    btn.innerHTML = '⏳ กำลังสำรองข้อมูล...';
+    try {
+        const res = await apiCall('/api/admin/backups/run', 'POST');
+        const info = res.backup || {};
+        showNotification(`สำรองข้อมูลสำเร็จ (${info.collectionCount || 0} ตาราง, ${info.totalDocuments || 0} รายการ)`, 'success');
+        await loadDatabaseBackups();
+    } catch (err) {
+        showNotification(err.message || 'สำรองฐานข้อมูลไม่สำเร็จ', 'error');
+    } finally {
+        btn.innerHTML = orig;
+        btn.disabled = false;
+        btn.dataset.isProcessing = 'false';
     }
 }
 document.addEventListener('DOMContentLoaded', bindStockReportAndSettingsButtons);

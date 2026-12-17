@@ -8,6 +8,13 @@ const path = require('path');
 const crypto = require('crypto');
 const https = require('https'); 
 const iconv = require('iconv-lite'); 
+const cron = require('node-cron');
+const {
+    getBackupConfig,
+    runDatabaseBackup,
+    listDatabaseBackups,
+    resolveSafeBackupPath
+} = require('./utils/dbBackup');
 
 // ==========================================
 // 📂 MODELS (นำเข้าฐานข้อมูล)
@@ -76,7 +83,8 @@ app.use(cors({
         return callback(null, false);
     },
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization']
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    exposedHeaders: ['Content-Disposition']
 }));
 
 app.use(express.json({
@@ -1418,6 +1426,109 @@ app.post('/api/admin/return-disburse', requireAdmin, async (req, res) => {
 app.get('/api/logs', requireAdmin, async (req, res) => {
     try { res.json(await Log.find().sort({ createdAt: -1 })); } catch (err) { res.status(500).json({ error: err.message }); }
 });
+
+// ==========================================
+// 💾 DAILY DATABASE BACKUP (Auto Cron + Admin API)
+// ==========================================
+const backupConfig = getBackupConfig();
+let isDatabaseBackupRunning = false;
+
+app.get('/api/admin/backups', requireAdmin, async (req, res) => {
+    try {
+        const cfg = getBackupConfig();
+        const backups = listDatabaseBackups(cfg.backupDir);
+        res.json({
+            enabled: cfg.enabled,
+            cronSchedule: cfg.cronSchedule,
+            retentionDays: cfg.retentionDays,
+            isRunning: isDatabaseBackupRunning,
+            backups
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/admin/backups/run', requireAdmin, async (req, res) => {
+    if (isDatabaseBackupRunning) {
+        return res.status(409).json({ error: 'ระบบกำลังสำรองฐานข้อมูลอยู่ กรุณารอสักครู่แล้วลองใหม่' });
+    }
+    isDatabaseBackupRunning = true;
+    try {
+        const result = await runDatabaseBackup({
+            connection: mongoose.connection,
+            reason: 'manual-admin'
+        });
+        await logAdminAction(
+            req.authUser.username,
+            'Database Backup',
+            `สำรองฐานข้อมูลด้วยตนเอง: ${result.filename} (${result.collectionCount} ตาราง, ${result.totalDocuments} รายการ)`
+        );
+        res.json({
+            success: true,
+            backup: {
+                filename: result.filename,
+                sizeBytes: result.sizeBytes,
+                collectionCount: result.collectionCount,
+                totalDocuments: result.totalDocuments,
+                createdAt: result.createdAt,
+                createdAtBangkok: result.createdAtBangkok,
+                prunedFiles: result.prunedFiles
+            }
+        });
+    } catch (err) {
+        console.error('❌ [Manual Backup Error]:', err);
+        res.status(500).json({ error: err.message || 'สำรองฐานข้อมูลไม่สำเร็จ' });
+    } finally {
+        isDatabaseBackupRunning = false;
+    }
+});
+
+app.get('/api/admin/backups/download/:filename', requireAdmin, async (req, res) => {
+    try {
+        const cfg = getBackupConfig();
+        const safePath = resolveSafeBackupPath(req.params.filename, cfg.backupDir);
+        if (!safePath) {
+            return res.status(404).json({ error: 'ไม่พบไฟล์สำรองข้อมูลที่ระบุ' });
+        }
+        const safeFilename = path.basename(safePath);
+        res.setHeader('Content-Type', 'application/gzip');
+        res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+        res.sendFile(safePath);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+if (backupConfig.enabled) {
+    if (cron.validate(backupConfig.cronSchedule)) {
+        cron.schedule(backupConfig.cronSchedule, async () => {
+            if (isDatabaseBackupRunning) {
+                console.warn('⚠️ [Auto Backup] ข้ามรอบนี้เนื่องจากมีการสำรองข้อมูลกำลังทำงานอยู่');
+                return;
+            }
+            isDatabaseBackupRunning = true;
+            try {
+                const result = await runDatabaseBackup({
+                    connection: mongoose.connection,
+                    reason: 'daily'
+                });
+                const sizeKB = (result.sizeBytes / 1024).toFixed(2);
+                console.log(`✅ [Auto Backup] สำรองฐานข้อมูลประจำวันสำเร็จ: ${result.filename} (${sizeKB} KB | ${result.collectionCount} ตาราง | ${result.totalDocuments} รายการ)`);
+                if (result.prunedFiles.length > 0) {
+                    console.log(`🧹 [Auto Backup] ลบไฟล์เก่าเกิน ${backupConfig.retentionDays} วัน: ${result.prunedFiles.length} ไฟล์`);
+                }
+            } catch (err) {
+                console.error('❌ [Auto Backup Error]:', err.message || err);
+            } finally {
+                isDatabaseBackupRunning = false;
+            }
+        }, { timezone: 'Asia/Bangkok' });
+        console.log(`💾 [Auto Backup] Enabled — schedule: "${backupConfig.cronSchedule}" (Asia/Bangkok), retention: ${backupConfig.retentionDays} days, dir: ${backupConfig.backupDir}`);
+    } else {
+        console.error(`❌ [Auto Backup] Invalid BACKUP_CRON expression: "${backupConfig.cronSchedule}"`);
+    }
+}
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`🚀 Server is running on port ${PORT}`));
