@@ -1,7 +1,11 @@
 ﻿const crypto = require('crypto');
 require('dotenv').config();
 
-const ENCRYPTION_KEY = process.env.CRYPTO_SECRET || '12345678901234567890123456789012';
+const rawCryptoKey = (process.env.CRYPTO_SECRET || process.env.ENCRYPTION_KEY || '').trim();
+if (!rawCryptoKey) {
+    console.warn('⚠️ [Security] CRYPTO_SECRET is not set in .env — using fallback key (recommended to set CRYPTO_SECRET and re-encrypt ID cards)');
+}
+const ENCRYPTION_KEY = rawCryptoKey || '12345678901234567890123456789012';
 const IV_LENGTH = 16;
 
 const encrypt = (text) => {

@@ -1,8 +1,7 @@
 const https = require('https');
 
-// Token ใหม่ล่าสุดที่เพิ่งอัปเดต
-const CHANNEL_ACCESS_TOKEN = "dCnA72Q1lQkAo6W2wY4q/3JLZiUJ0UqF3r/5H/kYLVylWAaab2u3FRxeNmJN536psAEbkV56INlKAoCMSfD9wF0CTxZ7x/WAgUKVv0warZ5lbiA1BTIdtwG26FuNFudDcHun6BslptbMbk6xpk5QdQdB04t89/1O/w1cDnyilFU=";
-const TARGET_ID = "C3861e25e3cbe0ab282c2c43fa749e436";
+const getChannelAccessToken = () => (process.env.LINE_CHANNEL_ACCESS_TOKEN || '').trim();
+const getTargetId = () => (process.env.LINE_TARGET_GROUP_ID || 'C3861e25e3cbe0ab282c2c43fa749e436').trim();
 const SYSTEM_URL = process.env.FRONTEND_URL || process.env.BACKEND_URL || "https://staff-benefits-vananava.vercel.app"; 
 
 function createRequestNotificationFlexMessage(data, type) {
@@ -44,8 +43,10 @@ function createRequestNotificationFlexMessage(data, type) {
 }
 
 async function sendPushMessage(requestData, requestType) {
-  if (!CHANNEL_ACCESS_TOKEN || !TARGET_ID) {
-      console.warn("⚠️ [LINE Push] ขาด LINE Token หรือ Target ID ไม่สามารถส่งแจ้งเตือนได้");
+  const channelAccessToken = getChannelAccessToken();
+  const targetId = getTargetId();
+  if (!channelAccessToken || !targetId) {
+      console.warn("⚠️ [LINE Push] ขาด LINE_CHANNEL_ACCESS_TOKEN หรือ LINE_TARGET_GROUP_ID ใน .env ไม่สามารถส่งแจ้งเตือนได้");
       return;
   }
 
@@ -53,7 +54,7 @@ async function sendPushMessage(requestData, requestType) {
   return new Promise((resolve) => {
       const flexMessage = createRequestNotificationFlexMessage(requestData, requestType);
       const payload = JSON.stringify({
-          to: TARGET_ID,
+          to: targetId,
           messages: [flexMessage]
       });
 
@@ -63,7 +64,7 @@ async function sendPushMessage(requestData, requestType) {
           method: 'POST',
           headers: {
               'Content-Type': 'application/json',
-              'Authorization': `Bearer ${CHANNEL_ACCESS_TOKEN}`,
+              'Authorization': `Bearer ${channelAccessToken}`,
               'Content-Length': Buffer.byteLength(payload)
           }
       };

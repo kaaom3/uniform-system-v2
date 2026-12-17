@@ -185,12 +185,59 @@ document.addEventListener('DOMContentLoaded', () => {
     setupAdminEventListeners(); 
 });
 
-async function apiCall(endpoint, method = 'GET', body = null) {
-    const options = { method, headers: {} };
-    const authToken = AppState.currentUser?.token || (() => { try { return JSON.parse(sessionStorage.getItem('currentUser') || 'null')?.token; } catch (_) { return ''; } })();
-    if (authToken) {
-        options.headers['Authorization'] = `Bearer ${authToken}`;
+function getAuthToken() {
+    return AppState.currentUser?.token || (() => {
+        try { return JSON.parse(sessionStorage.getItem('currentUser') || 'null')?.token || ''; } catch (_) { return ''; }
+    })();
+}
+
+function getAuthHeaders() {
+    const token = getAuthToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function downloadAuthenticatedCsv(endpoint, fallbackFilename = 'export.csv') {
+    try {
+        const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+            method: 'GET',
+            headers: getAuthHeaders()
+        });
+        if (response.status === 401) {
+            sessionStorage.removeItem('currentUser');
+            window.location.href = 'index.html';
+            return;
+        }
+        if (!response.ok) {
+            let errMsg = 'ดาวน์โหลดไฟล์ไม่สำเร็จ';
+            try {
+                const errJson = await response.json();
+                if (errJson?.error) errMsg = errJson.error;
+            } catch (_) {}
+            throw new Error(errMsg);
+        }
+        const blob = await response.blob();
+        let filename = fallbackFilename;
+        const disposition = response.headers.get('Content-Disposition') || '';
+        const utf8Match = disposition.match(/filename\*=UTF-8''([^;\n]+)/i);
+        const plainMatch = disposition.match(/filename="?([^";\n]+)"?/i);
+        if (utf8Match && utf8Match[1]) filename = decodeURIComponent(utf8Match[1]);
+        else if (plainMatch && plainMatch[1]) filename = plainMatch[1];
+
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+        showNotification(err.message || 'ดาวน์โหลดไฟล์ไม่สำเร็จ', 'error');
     }
+}
+
+async function apiCall(endpoint, method = 'GET', body = null) {
+    const options = { method, headers: getAuthHeaders() };
     if (body) {
         if (body instanceof FormData) {
             options.body = body;
@@ -200,6 +247,11 @@ async function apiCall(endpoint, method = 'GET', body = null) {
         }
     }
     const response = await fetch(`${API_BASE_URL}${endpoint}`, options);
+    if (response.status === 401) {
+        sessionStorage.removeItem('currentUser');
+        window.location.href = 'index.html';
+        throw new Error('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
+    }
     let data;
     try { data = await response.json(); } catch (e) { data = { error: 'ไม่สามารถอ่านข้อมูลจากเซิร์ฟเวอร์ได้' }; }
     if (!response.ok) throw new Error(data.error || 'เกิดข้อผิดพลาดในการเชื่อมต่อ API');
@@ -232,7 +284,7 @@ function checkAdminSession() {
     
     const today = new Date(); 
     const todayMonthStr = today.toISOString().split('-').slice(0, 2).join('-');
-    if(document.getElementById('wp-report-month-input')) {
+    if (user.role === 'admin' && document.getElementById('wp-report-month-input')) {
         document.getElementById('wp-report-month-input').value = todayMonthStr;
         fetchMonthlyWaterparkReport();
     }
@@ -244,13 +296,9 @@ async function loadAdminData() {
         if (AppState.currentUser.role === 'admin') {
             hydrateSystemSettingsFromCache();
             loadSystemSettings();
-        }
 
-        const users = await apiCall('/api/users');
-        onUsersReceived(users);
-
-        if (AppState.currentUser.role === 'admin') {
-            const [pendingReqs, logs, passwordResets, allReqs, stockData] = await Promise.all([
+            const [users, pendingReqs, logs, passwordResets, allReqs, stockData] = await Promise.all([
+                apiCall('/api/users'),
                 apiCall('/api/admin/pending-approvals'), 
                 apiCall('/api/logs'), 
                 apiCall('/api/admin/password-resets'), 
@@ -258,6 +306,7 @@ async function loadAdminData() {
                 apiCall('/api/stock')
             ]);
             
+            onUsersReceived(users);
             // 💡 แก้ไข: ต้องโหลดข้อมูล Stock เข้าเครื่องก่อนสร้างการ์ด Approvals ไม่งั้นยอดจะเป็น 0
             onStockReceived(stockData); 
             displayPendingApprovals(pendingReqs); 
@@ -843,26 +892,24 @@ window.printApprovalAudit = async function(bookingDbId) {
         if (booking.guests.length === 0) { guestsHtml = '<tr><td colspan="4" style="text-align:center;">ไม่มีผู้ติดตาม</td></tr>'; }
 
         let headApproverName = ''; let headApproveDate = ''; let hrApproverName = ''; let hrApproveDate = '';
-        
-        // 💡 ดึง Users ทั้งหมดหากยังไม่มีใน AppState (กรณีหัวหน้าล็อกอิน) เพื่อใช้แมพชื่อ
-        if (!AppState.allUsersData || AppState.allUsersData.length === 0) {
-            try { AppState.allUsersData = await apiCall('/api/users'); } catch(e) { console.warn("Failed to fetch user data for name mapping"); }
-        }
+        const actorNameMap = booking.actorNameMap || {};
+        const resolveActorDisplayName = (actorUsername) => {
+            if (!actorUsername) return '';
+            if (actorNameMap[actorUsername]) return actorNameMap[actorUsername];
+            const userObj = AppState.allUsersData?.find(u => u.username === actorUsername);
+            return userObj ? userObj.name : actorUsername;
+        };
 
         // 💡 ปรับให้รองรับทั้งระบบใหม่ (มี approvalHistory) และระบบเก่า (ไม่มีประวัติ)
         if (booking.approvalHistory && booking.approvalHistory.length > 0) {
             const headLog = booking.approvalHistory.find(h => h.action === 'HEAD_APPROVED');
             if (headLog) {
-                headApproverName = headLog.actor; 
-                const userObj = AppState.allUsersData?.find(u => u.username === headLog.actor);
-                if(userObj) headApproverName = userObj.name;
+                headApproverName = resolveActorDisplayName(headLog.actor);
                 headApproveDate = new Date(headLog.timestamp).toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
             }
             const hrLog = booking.approvalHistory.find(h => h.action === 'HR_APPROVED');
             if (hrLog) {
-                hrApproverName = hrLog.actor;
-                const userObj = AppState.allUsersData?.find(u => u.username === hrLog.actor);
-                if(userObj) hrApproverName = userObj.name;
+                hrApproverName = resolveActorDisplayName(hrLog.actor);
                 hrApproveDate = new Date(hrLog.timestamp).toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
             }
         } else {
@@ -880,9 +927,11 @@ window.printApprovalAudit = async function(bookingDbId) {
         let headSignBox = headApproverName ? `<div class="stamp-box"><p class="stamp-text text-green">อนุมัติผ่านระบบ</p><p class="stamp-name">${headApproverName}</p><p class="stamp-date">(${headApproveDate})</p></div>` : `<div class="empty-box">(ยังไม่ได้รับการอนุมัติ)</div>`;
         let hrSignBox = hrApproverName ? `<div class="stamp-box"><p class="stamp-text text-green">อนุมัติผ่านระบบ</p><p class="stamp-name">${hrApproverName}</p><p class="stamp-date">(${hrApproveDate})</p></div>` : `<div class="empty-box">(ยังไม่ได้รับการอนุมัติ)</div>`;
 
-        let requesterFullName = booking.username;
-        if (booking.bookingType === 'AFFILIATE') { requesterFullName = `${booking.affiliateName} (เครือ ${booking.affiliateCompany})`; } 
-        else { const reqUserObj = AppState.allUsersData?.find(u => u.username === booking.username); if(reqUserObj) requesterFullName = reqUserObj.name; }
+        let requesterFullName = booking.requesterFullName || booking.username;
+        if (!booking.requesterFullName) {
+            if (booking.bookingType === 'AFFILIATE') { requesterFullName = `${booking.affiliateName} (เครือ ${booking.affiliateCompany})`; } 
+            else { requesterFullName = resolveActorDisplayName(booking.username); }
+        }
 
         const printHtml = `
         <!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><title>ใบอนุมัติเข้าสวนน้ำ - ${booking.bookingId}</title>
@@ -1506,13 +1555,12 @@ function injectSuperStockModal() {
         const formData = new FormData(); 
         formData.append('image', file);
         try {
-            const response = await fetch(`${API_BASE_URL}/api/upload`, { method: 'POST', body: formData });
-            const result = JSON.parse(await response.text());
+            const result = await apiCall('/api/upload', 'POST', formData);
             if(result.imageUrl) { 
                 document.getElementById('super-stock-image-url').value = result.imageUrl; 
                 showNotification('อัปโหลดรูปภาพสำเร็จ', 'success'); 
             }
-        } catch(err) { showNotification('อัปโหลดรูปไม่สำเร็จ', 'error'); }
+        } catch(err) { showNotification(err.message || 'อัปโหลดรูปไม่สำเร็จ', 'error'); }
     });
 
     document.getElementById('save-super-stock').addEventListener('click', async (e) => {
@@ -1633,7 +1681,7 @@ async function handleImportUsersCSV() {
     formData.append('csvfile', file);
     showLoadingButton(btn, true);
     try {
-        const response = await fetch(`${API_BASE_URL}/api/users/import`, { method: 'POST', body: formData });
+        const response = await fetch(`${API_BASE_URL}/api/users/import`, { method: 'POST', headers: getAuthHeaders(), body: formData });
         const text = await response.text(); 
         let result;
         try {
@@ -1669,7 +1717,7 @@ async function handleImportRequestsCSV() {
     
     showLoadingButton(btn, true);
     try {
-        const response = await fetch(`${API_BASE_URL}/api/requests/import`, { method: 'POST', body: formData });
+        const response = await fetch(`${API_BASE_URL}/api/requests/import`, { method: 'POST', headers: getAuthHeaders(), body: formData });
         const text = await response.text(); 
         let result;
         try {
@@ -3001,10 +3049,17 @@ function setupAdminEventListeners() {
     document.getElementById('prev-log-page-btn')?.addEventListener('click', () => changeLogPage(-1));
     document.getElementById('next-log-page-btn')?.addEventListener('click', () => changeLogPage(1));
     
-    document.getElementById('export-history-btn')?.addEventListener('click', () => { window.open(`${API_BASE_URL}/api/export/history`, '_blank'); });
+    document.getElementById('export-history-btn')?.addEventListener('click', () => {
+        downloadAuthenticatedCsv('/api/export/history', `History_Export_${Date.now()}.csv`);
+    });
     document.getElementById('export-stock-history-btn')?.addEventListener('click', (e) => {
         const type = e.target.dataset.type; const size = e.target.dataset.size;
-        if(type && size) window.open(`${API_BASE_URL}/api/export/stock-history?itemType=${encodeURIComponent(type)}&size=${encodeURIComponent(size)}`, '_blank');
+        if (type && size) {
+            downloadAuthenticatedCsv(
+                `/api/export/stock-history?itemType=${encodeURIComponent(type)}&size=${encodeURIComponent(size)}`,
+                `Stock_History_${type}_${size}_${Date.now()}.csv`
+            );
+        }
     });
 
     const printBtn = document.getElementById('wp-print-report-btn') || document.getElementById('print-wp-report-btn');
@@ -3785,23 +3840,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function loadBulkAssignData() {
         try {
-            // Load Users
-            const userRes = await fetch(`${API_BASE_URL}/api/users`);
-            if (userRes.ok) {
-                bulkAllUsers = await userRes.json();
-                renderBulkUsers();
-            }
+            // Load Users & Stock with verified Admin Bearer Token
+            const [usersData, rawStock] = await Promise.all([
+                apiCall('/api/users'),
+                apiCall('/api/stock')
+            ]);
+            bulkAllUsers = usersData;
+            renderBulkUsers();
 
-            // Load Stock for dropdowns
-            const stockRes = await fetch(`${API_BASE_URL}/api/stock`);
-            if (stockRes.ok) {
-                const rawStock = await stockRes.json();
-                bulkCurrentStock = rawStock.filter(s => s.isActive !== false);
-                const typeSelect = document.getElementById('bulk-item-type');
-                const types = [...new Set(bulkCurrentStock.map(s => s.itemType))];
-                typeSelect.innerHTML = '<option value="">-- เลือกประเภทพัสดุ --</option>' + 
-                    types.map(t => `<option value="${t}">${t}</option>`).join('');
-            }
+            bulkCurrentStock = rawStock.filter(s => s.isActive !== false);
+            const typeSelect = document.getElementById('bulk-item-type');
+            const types = [...new Set(bulkCurrentStock.map(s => s.itemType))];
+            typeSelect.innerHTML = '<option value="">-- เลือกประเภทพัสดุ --</option>' + 
+                types.map(t => `<option value="${t}">${t}</option>`).join('');
         } catch (err) {
             console.error("Failed to load bulk data:", err);
             showNotification("ไม่สามารถดึงข้อมูลพื้นฐานได้", "error");

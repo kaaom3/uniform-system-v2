@@ -47,6 +47,11 @@ async function apiCall(endpoint, method = 'GET', body = null) {
         options.body = JSON.stringify(body);
     }
     const response = await fetch(`${API_BASE_URL}${endpoint}`, options);
+    if (response.status === 401) {
+        sessionStorage.removeItem('currentUser');
+        window.location.href = 'index.html';
+        throw new Error('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
+    }
     let data;
     try { data = await response.json(); } catch (e) { data = { error: 'Server error' }; }
     if (!response.ok) throw new Error(data.error || 'API Error');

@@ -23,14 +23,19 @@ async function initializeLiff() {
             return;
         }
 
-        const profile = await liff.getProfile();
-        const lineUserId = profile.userId;
+        const accessToken = liff.getAccessToken();
+        if (!accessToken) {
+            liff.login();
+            return;
+        }
+        let lineUserId = '';
+        try { lineUserId = (await liff.getProfile())?.userId || ''; } catch (_) {}
 
-        // ตรวจสอบว่าเคยผูกบัญชีหรือยัง
+        // ตรวจสอบว่าเคยผูกบัญชีหรือยัง (ส่ง LIFF Access Token ให้ Backend ยืนยันตัวตนกับ LINE จริง)
         const response = await fetch(`${API_BASE_URL}/api/liff/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ lineUserId })
+            body: JSON.stringify({ accessToken, lineUserId })
         });
 
         const data = await response.json();
@@ -51,7 +56,7 @@ async function initializeLiff() {
             document.getElementById('bind-form-container').classList.remove('hidden');
             
             // ตั้งค่า Event Listener สำหรับฟอร์ม
-            setupBindForm(lineUserId);
+            setupBindForm(accessToken, lineUserId);
         } else {
             showError(data.error || 'เกิดข้อผิดพลาดในการตรวจสอบบัญชี');
         }
@@ -66,7 +71,7 @@ async function initializeLiff() {
     }
 }
 
-function setupBindForm(lineUserId) {
+function setupBindForm(initialAccessToken, lineUserId = '') {
     const bindForm = document.getElementById('bind-form');
     const bindBtn = document.getElementById('bind-btn');
 
@@ -85,10 +90,11 @@ function setupBindForm(lineUserId) {
         bindBtn.disabled = true;
 
         try {
+            const accessToken = (typeof liff !== 'undefined' && liff.getAccessToken()) || initialAccessToken;
             const response = await fetch(`${API_BASE_URL}/api/liff/bind`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ lineUserId, username, password })
+                body: JSON.stringify({ accessToken, lineUserId, username, password })
             });
 
             const data = await response.json();

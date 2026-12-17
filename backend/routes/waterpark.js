@@ -12,7 +12,7 @@ const path = require('path');
 const fs = require('fs');     
 const jwt = require('jsonwebtoken');
 const { decrypt, maskIdCard } = require('../utils/crypto');
-const { escapeRegex } = require('../utils/auth');
+const { escapeRegex, getJwtSecret, requireAuth, requireAdmin, isWaterparkApprover } = require('../utils/auth');
 const {
     getBangkokParts,
     parseBangkokDateStr,
@@ -411,7 +411,7 @@ router.get('/email-action', async (req, res) => {
     if (!token) return res.send(renderHtml('❌ เกิดข้อผิดพลาด', 'ไม่พบ Token ยืนยันตัวตน', '#ef4444'));
 
     try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        const decoded = jwt.verify(token, getJwtSecret());
         const { bookingId, action, headUser } = decoded;
 
         const booking = await WaterparkBooking.findById(bookingId);
@@ -458,8 +458,11 @@ router.get('/email-action', async (req, res) => {
     }
 });
 
-router.get('/dashboard/:username', async (req, res) => {
+router.get('/dashboard/:username', requireAuth, async (req, res) => {
     try {
+        if (req.authUser.role !== 'admin' && req.authUser.username !== req.params.username) {
+            return res.status(403).json({ error: 'ไม่มีสิทธิ์เข้าถึงข้อมูลของผู้อื่น' });
+        }
         const user = await User.findOne({ username: req.params.username });
         if (!user) return res.status(404).json({ error: 'ไม่พบผู้ใช้งาน' });
 
@@ -521,14 +524,19 @@ router.get('/dashboard/:username', async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.post('/relatives', async (req, res) => {
+router.post('/relatives', requireAuth, async (req, res) => {
     try {
         const settings = await getOrCreateSystemSettings();
         if (settings.wpRelativesEnabled === false) {
             return res.status(403).json({ error: 'เมนูจัดการรายชื่อญาติปิดให้บริการชั่วคราว' });
         }
 
-        const { username, fullName, idCardNumber, idCardExpiry, idCardImageUrl } = req.body;
+        const { fullName, idCardNumber, idCardExpiry, idCardImageUrl } = req.body;
+        const requestedUsername = req.body.username || req.authUser.username;
+        if (req.authUser.role !== 'admin' && requestedUsername !== req.authUser.username) {
+            return res.status(403).json({ error: 'ไม่มีสิทธิ์เพิ่มรายชื่อญาติแทนผู้อื่น' });
+        }
+        const username = requestedUsername;
         const user = await User.findOne({ username });
         if (!user) return res.status(404).json({ error: 'ไม่พบผู้ใช้งาน' });
         if (!user.waterparkRegUnlocked) {
@@ -544,7 +552,7 @@ router.post('/relatives', async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.delete('/relatives/:id', async (req, res) => {
+router.delete('/relatives/:id', requireAuth, async (req, res) => {
     try {
         const settings = await getOrCreateSystemSettings();
         if (settings.wpRelativesEnabled === false) {
@@ -553,6 +561,9 @@ router.delete('/relatives/:id', async (req, res) => {
 
         const relative = await WaterparkRelative.findById(req.params.id);
         if (!relative) return res.status(404).json({ error: 'ไม่พบข้อมูลญาติ' });
+        if (req.authUser.role !== 'admin' && relative.username !== req.authUser.username) {
+            return res.status(403).json({ error: 'ไม่มีสิทธิ์ลบรายชื่อญาติของผู้อื่น' });
+        }
 
         const owner = await User.findOne({ username: relative.username });
         if (!owner || !owner.waterparkRegUnlocked) {
@@ -578,10 +589,11 @@ router.delete('/relatives/:id', async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.post('/book', async (req, res) => {
+router.post('/book', requireAuth, async (req, res) => {
     try {
-        const { username, visitDate, isEmployeeEntering, guests, urgentReason } = req.body;
-        if (req.authUser && req.authUser.role !== 'admin' && req.authUser.username !== username) {
+        const { visitDate, isEmployeeEntering, guests, urgentReason } = req.body;
+        const username = req.body.username || req.authUser.username;
+        if (req.authUser.role !== 'admin' && req.authUser.username !== username) {
             return res.status(403).json({ error: 'ไม่มีสิทธิ์ทำรายการแทนผู้ใช้อื่น' });
         }
         if (!Array.isArray(guests)) {
@@ -714,8 +726,8 @@ router.post('/book', async (req, res) => {
                                 return;
                             }
                             
-                            const approveToken = jwt.sign({ bookingId: booking._id, action: 'APPROVE', headUser: hu.username }, process.env.JWT_SECRET, { expiresIn: '7d' });
-                            const rejectToken = jwt.sign({ bookingId: booking._id, action: 'REJECT', headUser: hu.username }, process.env.JWT_SECRET, { expiresIn: '7d' });
+                            const approveToken = jwt.sign({ bookingId: booking._id, action: 'APPROVE', headUser: hu.username }, getJwtSecret(), { expiresIn: '7d' });
+                            const rejectToken = jwt.sign({ bookingId: booking._id, action: 'REJECT', headUser: hu.username }, getJwtSecret(), { expiresIn: '7d' });
 
                             const approveLink = `${process.env.BACKEND_URL}/api/waterpark/email-action?token=${approveToken}`;
                             const rejectLink = `${process.env.BACKEND_URL}/api/waterpark/email-action?token=${rejectToken}`;
@@ -781,13 +793,13 @@ router.post('/book', async (req, res) => {
     }
 });
 
-router.put('/book/:id', async (req, res) => {
+router.put('/book/:id', requireAuth, async (req, res) => {
     try {
-        const { username, visitDate, isEmployeeEntering, guests, urgentReason } = req.body;
-
+        const { visitDate, isEmployeeEntering, guests, urgentReason } = req.body;
         const booking = await WaterparkBooking.findById(req.params.id);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
-        if (booking.username !== username || (req.authUser && req.authUser.role !== 'admin' && req.authUser.username !== booking.username)) {
+        const username = req.body.username || booking.username;
+        if (booking.username !== username || (req.authUser.role !== 'admin' && req.authUser.username !== booking.username)) {
             return res.status(403).json({ error: 'ไม่มีสิทธิ์แก้ไขคำขอของผู้อื่น' });
         }
         if (booking.status !== 'Returned') return res.status(400).json({ error: 'คำขอนี้ไม่ได้อยู่ในสถานะที่แก้ไขได้' });
@@ -921,8 +933,8 @@ router.put('/book/:id', async (req, res) => {
                                 return;
                             }
                             
-                            const approveToken = jwt.sign({ bookingId: booking._id, action: 'APPROVE', headUser: hu.username }, process.env.JWT_SECRET, { expiresIn: '7d' });
-                            const rejectToken = jwt.sign({ bookingId: booking._id, action: 'REJECT', headUser: hu.username }, process.env.JWT_SECRET, { expiresIn: '7d' });
+                            const approveToken = jwt.sign({ bookingId: booking._id, action: 'APPROVE', headUser: hu.username }, getJwtSecret(), { expiresIn: '7d' });
+                            const rejectToken = jwt.sign({ bookingId: booking._id, action: 'REJECT', headUser: hu.username }, getJwtSecret(), { expiresIn: '7d' });
 
                             const approveLink = `${process.env.BACKEND_URL}/api/waterpark/email-action?token=${approveToken}`;
                             const rejectLink = `${process.env.BACKEND_URL}/api/waterpark/email-action?token=${rejectToken}`;
@@ -988,9 +1000,10 @@ router.put('/book/:id', async (req, res) => {
     }
 });
 
-router.post('/admin/affiliate-book', async (req, res) => {
+router.post('/admin/affiliate-book', requireAdmin, async (req, res) => {
     try {
-        const { affiliateName, affiliateCompany, affiliateIdCard, affiliateIdCardImageUrl, visitDate, guests, adminUser } = req.body;
+        const { affiliateName, affiliateCompany, affiliateIdCard, affiliateIdCardImageUrl, visitDate, guests } = req.body;
+        const adminUser = req.authUser.username;
         if (!Array.isArray(guests)) {
             return res.status(400).json({ error: 'รูปแบบรายชื่อผู้ติดตามไม่ถูกต้อง' });
         }
@@ -1036,11 +1049,11 @@ router.post('/admin/affiliate-book', async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.put('/cancel/:id', async (req, res) => {
+router.put('/cancel/:id', requireAuth, async (req, res) => {
     try {
         const booking = await WaterparkBooking.findById(req.params.id);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
-        if (req.authUser && req.authUser.role !== 'admin' && req.authUser.username !== booking.username) {
+        if (req.authUser.role !== 'admin' && req.authUser.username !== booking.username) {
             return res.status(403).json({ error: 'ไม่มีสิทธิ์ยกเลิกรายการของผู้อื่น' });
         }
         
@@ -1049,23 +1062,24 @@ router.put('/cancel/:id', async (req, res) => {
         }
 
         booking.status = 'Cancelled';
-        booking.approvalHistory.push({ action: 'CANCELLED', actor: booking.username, note: 'พนักงานยกเลิกรายการด้วยตนเอง' });
+        booking.approvalHistory.push({ action: 'CANCELLED', actor: req.authUser.username, note: 'พนักงานยกเลิกรายการด้วยตนเอง' });
 
         await booking.save();
         res.json({ success: true });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.get('/approvals/pending', async (req, res) => {
+router.get('/approvals/pending', requireAuth, async (req, res) => {
     try {
-        const { username, role } = req.query;
+        const username = req.authUser.username;
+        const role = req.authUser.role;
         let query = {};
         
         const escapedUser = escapeRegex(username);
         if (role === 'admin') {
             query.status = { $in: ['Pending_Head', 'Pending_HR'] };
         } else {
-            const actorDoc = await User.findOne({ username }).lean();
+            const actorDoc = req.authUser;
             const orConds = [
                 { status: 'Pending_Head', headApprover: { $regex: new RegExp(`(?:^|,)${escapedUser}(?:,|$)`) } }
             ];
@@ -1151,9 +1165,10 @@ router.get('/approvals/pending', async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.post('/approvals/action', async (req, res) => {
+router.post('/approvals/action', requireAuth, async (req, res) => {
     try {
-        const { bookingId, action, reason, adminUser, role } = req.body;
+        const { bookingId, action, reason } = req.body;
+        const adminUser = req.authUser.username;
         const booking = await WaterparkBooking.findById(bookingId);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
 
@@ -1212,9 +1227,10 @@ router.post('/approvals/action', async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.post('/approvals/return', async (req, res) => {
+router.post('/approvals/return', requireAuth, async (req, res) => {
     try {
-        const { bookingId, reason, adminUser } = req.body;
+        const { bookingId, reason } = req.body;
+        const adminUser = req.authUser.username;
         const booking = await WaterparkBooking.findById(bookingId);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
 
@@ -1233,15 +1249,33 @@ router.post('/approvals/return', async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.get('/audit/:id', async (req, res) => {
+router.get('/audit/:id', requireAuth, async (req, res) => {
     try {
         const booking = await WaterparkBooking.findById(req.params.id);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
-        res.json(booking);
+        if (booking.username !== req.authUser.username && !isWaterparkApprover(req.authUser)) {
+            return res.status(403).json({ error: 'ไม่มีสิทธิ์เข้าถึงเอกสารอนุมัติรายการนี้' });
+        }
+        const payload = booking.toJSON();
+        const usernamesToResolve = new Set();
+        if (booking.username && booking.username !== 'AFFILIATE') usernamesToResolve.add(booking.username);
+        (booking.approvalHistory || []).forEach(h => {
+            if (h && h.actor && h.actor !== 'SYSTEM') usernamesToResolve.add(h.actor);
+        });
+        const actorNameMap = {};
+        if (usernamesToResolve.size > 0) {
+            const matchedUsers = await User.find({ username: { $in: [...usernamesToResolve] } }).select('username name').lean();
+            matchedUsers.forEach(u => { actorNameMap[u.username] = u.name; });
+        }
+        payload.actorNameMap = actorNameMap;
+        payload.requesterFullName = booking.bookingType === 'AFFILIATE'
+            ? `${booking.affiliateName || ''} (เครือ ${booking.affiliateCompany || ''})`
+            : (actorNameMap[booking.username] || booking.employeeName || booking.username);
+        res.json(payload);
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.get('/reports/by-month', async (req, res) => {
+router.get('/reports/by-month', requireAdmin, async (req, res) => {
     try {
         const monthParam = req.query.month; // Expected format: YYYY-MM
         if (!monthParam) return res.status(400).json({ error: 'กรุณาระบุเดือน (YYYY-MM)' });
@@ -1286,7 +1320,7 @@ router.get('/reports/by-month', async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.get('/reports/by-date', async (req, res) => {
+router.get('/reports/by-date', requireAdmin, async (req, res) => {
     try {
         const dateParam = req.query.date;
         if (!dateParam) return res.status(400).json({ error: 'กรุณาระบุวันที่' });
@@ -1353,13 +1387,16 @@ router.get('/reports/by-date', async (req, res) => {
     }
 });
 
-router.put('/admin/cancel/:id', async (req, res) => {
+router.put('/admin/cancel/:id', requireAuth, async (req, res) => {
     try {
         const booking = await WaterparkBooking.findById(req.params.id);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
 
-        if (req.authUser && req.authUser.role !== 'admin') {
-            return res.status(403).json({ error: 'เฉพาะ Admin เท่านั้นที่ยกเลิกรายการได้' });
+        const canCancel =
+            req.authUser.role === 'admin' ||
+            (req.authUser.isHrApprover === true && !booking.isT5Approval && booking.status === 'Pending_HR' && booking.username !== req.authUser.username);
+        if (!canCancel) {
+            return res.status(403).json({ error: 'เฉพาะ Admin หรือฝ่ายบุคคล (HR) ในขั้นตอนที่รับผิดชอบเท่านั้นที่ยกเลิกรายการได้' });
         }
         const bangkokTodayStr = getBangkokParts().dateStr;
         const visitStr = parseBangkokDateStr(booking.visitDate);
@@ -1367,23 +1404,28 @@ router.put('/admin/cancel/:id', async (req, res) => {
             return res.status(400).json({ error: 'ไม่สามารถยกเลิกได้ เนื่องจากถึงวันที่ขอเข้าใช้บริการแล้ว' });
         }
 
+        const actorName = req.authUser.username;
         booking.status = 'Cancelled';
-        booking.rejectReason = `ยกเลิกโดยแอดมิน: ${req.body.adminUser}`;
-        booking.approvalHistory.push({ action: 'CANCELLED', actor: req.body.adminUser, note: 'แอดมินยกเลิกรายการ' });
+        booking.rejectReason = `ยกเลิกโดยแอดมิน: ${actorName}`;
+        booking.approvalHistory.push({ action: 'CANCELLED', actor: actorName, note: 'แอดมินยกเลิกรายการ' });
 
         await booking.save();
         res.json({ success: true });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.put('/admin/remove-guest/:id', async (req, res) => {
+router.put('/admin/remove-guest/:id', requireAuth, async (req, res) => {
     try {
-        const { guestIndex, adminUser } = req.body;
+        const { guestIndex } = req.body;
+        const adminUser = req.authUser.username;
         const booking = await WaterparkBooking.findById(req.params.id);
         if (!booking) return res.status(404).json({ error: 'ไม่พบรายการจอง' });
 
-        if (req.authUser && req.authUser.role !== 'admin') {
-            return res.status(403).json({ error: 'เฉพาะ Admin เท่านั้นที่แก้ไขรายการได้' });
+        const canEdit =
+            req.authUser.role === 'admin' ||
+            (req.authUser.isHrApprover === true && !booking.isT5Approval && booking.status === 'Pending_HR' && booking.username !== req.authUser.username);
+        if (!canEdit) {
+            return res.status(403).json({ error: 'เฉพาะ Admin หรือฝ่ายบุคคล (HR) ในขั้นตอนที่รับผิดชอบเท่านั้นที่แก้ไขรายการได้' });
         }
         const bangkokTodayStr = getBangkokParts().dateStr;
         const visitStr = parseBangkokDateStr(booking.visitDate);
@@ -1426,7 +1468,7 @@ router.put('/admin/remove-guest/:id', async (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.get('/admin/relatives/:username', async (req, res) => {
+router.get('/admin/relatives/:username', requireAdmin, async (req, res) => {
     try {
         const relatives = await WaterparkRelative.find({ username: req.params.username }).sort({ createdAt: -1 });
         res.json(relatives);
@@ -1813,7 +1855,7 @@ cron.schedule('0 8 * * *', async () => {
 // ==========================================
 
 // 1. Get all Tier3_Directors
-router.get('/admin/directors', async (req, res) => {
+router.get('/admin/directors', requireAdmin, async (req, res) => {
     try {
         const directors = await User.find({ positionLevel: 'Tier3_Director' }).select('username name department');
         res.json(directors);
@@ -1824,9 +1866,10 @@ router.get('/admin/directors', async (req, res) => {
 });
 
 // 2. Proxy Booking
-router.post('/admin/proxy-book', async (req, res) => {
+router.post('/admin/proxy-book', requireAdmin, async (req, res) => {
     try {
-        const { targetUsername, visitDate, guests, adminUser } = req.body;
+        const { targetUsername, visitDate, guests } = req.body;
+        const adminUser = req.authUser.username;
         
         const bangkokTodayStr = getBangkokParts().dateStr;
         const visitDateStr = parseBangkokDateStr(visitDate);

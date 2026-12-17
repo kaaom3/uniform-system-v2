@@ -1,16 +1,91 @@
 const express = require('express');
+const https = require('https');
 const router = express.Router();
 const User = require('../models/User');
-const { verifyPassword, hashPassword, isLegacyPlaintextPassword, signSessionToken } = require('../utils/auth');
+const {
+    verifyPassword,
+    hashPassword,
+    isLegacyPlaintextPassword,
+    signSessionToken,
+    createRateLimiter
+} = require('../utils/auth');
+
+const liffLoginLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 60,
+    ipMax: 120,
+    message: 'มีการพยายามเข้าสู่ระบบผ่าน LINE ถี่เกินไป กรุณารอสักครู่แล้วลองใหม่'
+});
+
+const liffBindLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    ipMax: 60,
+    keyGenerator: (req, ip) => {
+        const u = String(req.body?.username || '').trim().toLowerCase();
+        return u ? `liff-bind:${ip}:${u}` : `liff-bind:${ip}`;
+    },
+    message: 'มีการพยายามผูกบัญชี LINE ถี่เกินไป กรุณารอสักครู่แล้วลองใหม่'
+});
+
+function httpsGetJson(url, headers = {}) {
+    return new Promise((resolve) => {
+        const req = https.get(url, { headers, timeout: 10000 }, (res) => {
+            let body = '';
+            res.on('data', (chunk) => { body += chunk; });
+            res.on('end', () => {
+                let json = null;
+                try { json = JSON.parse(body); } catch (_) {}
+                resolve({ statusCode: res.statusCode || 0, data: json });
+            });
+        });
+        req.on('timeout', () => {
+            req.destroy();
+            resolve({ statusCode: 0, data: null });
+        });
+        req.on('error', () => resolve({ statusCode: 0, data: null }));
+    });
+}
+
+async function verifyLineLiffAccessToken(accessToken) {
+    const cleanToken = typeof accessToken === 'string' ? accessToken.trim() : '';
+    if (!cleanToken) {
+        return { ok: false, status: 400, error: 'กรุณาเปิดผ่านแอป LINE เพื่อยืนยันตัวตน (Missing LIFF accessToken)' };
+    }
+
+    const verifyRes = await httpsGetJson(
+        `https://api.line.me/oauth2/v2.1/verify?access_token=${encodeURIComponent(cleanToken)}`
+    );
+    if (verifyRes.statusCode !== 200 || !verifyRes.data || !(Number(verifyRes.data.expires_in) > 0)) {
+        return { ok: false, status: 401, error: 'ไม่สามารถยืนยันตัวตนกับ LINE ได้ กรุณาปิดแล้วเปิดผ่านแอป LINE ใหม่อีกครั้ง' };
+    }
+
+    const expectedChannelId = (process.env.LINE_LOGIN_CHANNEL_ID || '').trim();
+    if (expectedChannelId && String(verifyRes.data.client_id || '') !== expectedChannelId) {
+        return { ok: false, status: 401, error: 'LINE Token ไม่ตรงกับระบบ กรุณาเปิดผ่านแอป LINE ใหม่อีกครั้ง' };
+    }
+
+    const profileRes = await httpsGetJson('https://api.line.me/v2/profile', {
+        Authorization: `Bearer ${cleanToken}`
+    });
+    if (profileRes.statusCode !== 200 || !profileRes.data || !profileRes.data.userId) {
+        return { ok: false, status: 401, error: 'ไม่สามารถดึงข้อมูลผู้ใช้จาก LINE ได้ กรุณาลองใหม่อีกครั้ง' };
+    }
+
+    return { ok: true, lineUserId: String(profileRes.data.userId) };
+}
 
 // POST /api/liff/login
-// เข้าสู่ระบบด้วย LINE User ID
-router.post('/login', async (req, res) => {
+// เข้าสู่ระบบด้วย LINE LIFF Access Token (ยืนยันตัวตนกับเซิร์ฟเวอร์ LINE จริง)
+router.post('/login', liffLoginLimiter, async (req, res) => {
     try {
-        const { lineUserId } = req.body;
-        if (!lineUserId) return res.status(400).json({ error: 'Missing lineUserId' });
+        const { accessToken } = req.body || {};
+        const lineAuth = await verifyLineLiffAccessToken(accessToken);
+        if (!lineAuth.ok) {
+            return res.status(lineAuth.status).json({ error: lineAuth.error });
+        }
 
-        const user = await User.findOne({ lineUserId });
+        const user = await User.findOne({ lineUserId: lineAuth.lineUserId });
         if (!user) {
             return res.status(404).json({ error: 'ไม่พบบัญชีที่ผูกกับ LINE นี้' });
         }
@@ -38,13 +113,19 @@ router.post('/login', async (req, res) => {
 });
 
 // POST /api/liff/bind
-// ผูกบัญชี LINE กับบัญชีผู้ใช้งานเดิม
-router.post('/bind', async (req, res) => {
+// ผูกบัญชี LINE กับบัญชีผู้ใช้งานเดิม (ยืนยันตัวตนทั้ง LINE Token และรหัสผ่าน)
+router.post('/bind', liffBindLimiter, async (req, res) => {
     try {
-        const { lineUserId, username, password } = req.body;
-        if (!lineUserId || !username || !password) {
+        const { accessToken, username, password } = req.body || {};
+        if (!username || !password) {
             return res.status(400).json({ error: 'กรุณากรอกข้อมูลให้ครบถ้วน' });
         }
+
+        const lineAuth = await verifyLineLiffAccessToken(accessToken);
+        if (!lineAuth.ok) {
+            return res.status(lineAuth.status).json({ error: lineAuth.error });
+        }
+        const lineUserId = lineAuth.lineUserId;
 
         const user = await User.findOne({ username });
         if (!user || !verifyPassword(password, user.password)) {

@@ -27,6 +27,15 @@ async function apiCall(endpoint, method = 'GET', body = null) {
         options.body = JSON.stringify(body);
     }
     const response = await fetch(`${API_BASE_URL}${endpoint}`, options);
+    if (response.status === 401 && endpoint !== '/api/auth/login') {
+        sessionStorage.removeItem('currentUser');
+        sessionStorage.removeItem('tempUser');
+        if (AppState.currentUser) {
+            AppState.currentUser = null;
+            window.location.reload();
+        }
+        throw new Error('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
+    }
     let data;
     try { data = await response.json(); } catch (e) { data = { error: 'ไม่สามารถอ่านข้อมูลจากเซิร์ฟเวอร์ได้' }; }
     if (!response.ok) throw new Error(data.error || 'เกิดข้อผิดพลาดในการเชื่อมต่อ API');

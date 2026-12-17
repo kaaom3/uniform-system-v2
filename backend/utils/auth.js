@@ -79,8 +79,11 @@ function createAttachAuthMiddleware(User) {
 }
 
 function verifyLineWebhookSignature(req) {
-    const channelSecret = process.env.LINE_CHANNEL_SECRET;
-    if (!channelSecret) return true;
+    const channelSecret = (process.env.LINE_CHANNEL_SECRET || '').trim();
+    if (!channelSecret) {
+        console.error('❌ [Security] LINE_CHANNEL_SECRET is not set — rejecting LINE webhook request');
+        return false;
+    }
     const signature = req.headers && req.headers['x-line-signature'];
     if (!signature || !req.rawBody) return false;
     const expected = crypto
@@ -90,6 +93,104 @@ function verifyLineWebhookSignature(req) {
     const a = Buffer.from(signature);
     const b = Buffer.from(expected);
     return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function isWaterparkApprover(user) {
+    return Boolean(
+        user &&
+        (user.role === 'admin' ||
+            user.isHeadApprover ||
+            user.isHrApprover ||
+            user.isExecutiveApprover ||
+            user.isT5Approver)
+    );
+}
+
+function requireAuth(req, res, next) {
+    if (!req.authUser) {
+        return res.status(401).json({ error: 'กรุณาเข้าสู่ระบบใหม่อีกครั้ง (Unauthorized)' });
+    }
+    next();
+}
+
+function requireAdmin(req, res, next) {
+    if (!req.authUser) {
+        return res.status(401).json({ error: 'กรุณาเข้าสู่ระบบใหม่อีกครั้ง (Unauthorized)' });
+    }
+    if (req.authUser.role !== 'admin') {
+        return res.status(403).json({ error: 'เฉพาะ Admin เท่านั้นที่สามารถดำเนินการนี้ได้' });
+    }
+    next();
+}
+
+function requireApproverOrAdmin(req, res, next) {
+    if (!req.authUser) {
+        return res.status(401).json({ error: 'กรุณาเข้าสู่ระบบใหม่อีกครั้ง (Unauthorized)' });
+    }
+    if (!isWaterparkApprover(req.authUser)) {
+        return res.status(403).json({ error: 'ไม่มีสิทธิ์เข้าถึงส่วนนี้' });
+    }
+    next();
+}
+
+function getClientIp(req) {
+    const raw = req.ip || req.socket?.remoteAddress || 'unknown';
+    return String(raw).replace(/^::ffff:/, '');
+}
+
+function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 20, ipMax = 120, keyGenerator = null, message = 'มีการพยายามใช้งานถี่เกินไป กรุณารอสักครู่แล้วลองใหม่' } = {}) {
+    const keyHits = new Map();
+    const ipHits = new Map();
+
+    const pruneBucket = (map, now) => {
+        for (const [k, entry] of map.entries()) {
+            if (now >= entry.resetAt) map.delete(k);
+        }
+    };
+
+    const timer = setInterval(() => {
+        const now = Date.now();
+        pruneBucket(keyHits, now);
+        pruneBucket(ipHits, now);
+    }, Math.max(windowMs, 60 * 1000));
+    if (typeof timer.unref === 'function') timer.unref();
+
+    const hitAndCheck = (map, key, limit, now) => {
+        let entry = map.get(key);
+        if (!entry || now >= entry.resetAt) {
+            entry = { count: 0, resetAt: now + windowMs };
+            map.set(key, entry);
+        }
+        entry.count += 1;
+        return {
+            exceeded: entry.count > limit,
+            retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000))
+        };
+    };
+
+    return (req, res, next) => {
+        const now = Date.now();
+        const ip = getClientIp(req);
+
+        const ipCheck = hitAndCheck(ipHits, ip, ipMax, now);
+        if (ipCheck.exceeded) {
+            res.set('Retry-After', String(ipCheck.retryAfterSec));
+            return res.status(429).json({ error: message });
+        }
+
+        if (typeof keyGenerator === 'function') {
+            const customKey = keyGenerator(req, ip);
+            if (customKey) {
+                const keyCheck = hitAndCheck(keyHits, customKey, max, now);
+                if (keyCheck.exceeded) {
+                    res.set('Retry-After', String(keyCheck.retryAfterSec));
+                    return res.status(429).json({ error: message });
+                }
+            }
+        }
+
+        next();
+    };
 }
 
 function escapeRegex(value) {
@@ -105,5 +206,10 @@ module.exports = {
     verifySessionToken,
     createAttachAuthMiddleware,
     verifyLineWebhookSignature,
+    isWaterparkApprover,
+    requireAuth,
+    requireAdmin,
+    requireApproverOrAdmin,
+    createRateLimiter,
     escapeRegex
 };
