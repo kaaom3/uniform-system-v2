@@ -763,21 +763,24 @@ function setupEventListeners() {
     function updatePendingFreeformIndicator() {
         const banner = document.getElementById('wp-freeform-pending-reminder');
         const textEl = document.getElementById('wp-freeform-pending-text');
+        const addBtn = document.getElementById('wp-btn-add-guest');
         if (!banner || !textEl) return;
         const state = getPendingFreeformState();
+        if (addBtn) {
+            addBtn.classList.toggle('ring-2', state.isComplete);
+            addBtn.classList.toggle('ring-amber-400', state.isComplete);
+        }
         if (!state.hasAnyInput) {
             banner.classList.add('hidden');
             return;
         }
         banner.classList.remove('hidden');
-        if (state.isComplete && !state.hasBothTicketButtons) {
-            banner.className = 'mt-6 mb-2 p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold flex items-center gap-2 shadow-sm';
-            textEl.textContent = 'กรอกข้อมูลผู้ติดตามครบแล้ว กด "เพิ่มลงตะกร้า" เพื่อเพิ่มคนถัดไป หรือกด "ยืนยันการจองสิทธิ์" เพื่อส่งจองพร้อมรายชื่อนี้ทันที';
-        } else if (state.isComplete && state.hasBothTicketButtons) {
-            banner.className = 'mt-6 mb-2 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-2 shadow-sm';
+        banner.className = 'mt-6 mb-2 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-2 shadow-sm';
+        if (state.isComplete && state.hasBothTicketButtons) {
             textEl.textContent = 'กรอกข้อมูลผู้ติดตามครบแล้ว กรุณากดเลือก "เพิ่มลงตะกร้า (ใช้โควต้าฟรี)" หรือ "เพิ่ม (สิทธิ์ 50%)" ด้านบนก่อนกดยืนยันการจอง';
+        } else if (state.isComplete) {
+            textEl.textContent = 'กรอกข้อมูลผู้ติดตามครบแล้ว กรุณากดปุ่ม "เพิ่มลงตะกร้า" ด้านบนก่อนกดยืนยันการจอง (เพื่อให้เพิ่มรายชื่อคนอื่นต่อได้)';
         } else {
-            banner.className = 'mt-6 mb-2 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-2 shadow-sm';
             textEl.textContent = 'คุณกรอกข้อมูลผู้ติดตามค้างไว้ยังไม่ครบ กรุณากรอกให้ครบแล้วกด "เพิ่มลงตะกร้า" (หรือกด ✕ ปิดกล่องหากไม่ต้องการเพิ่ม)';
         }
     }
@@ -1089,20 +1092,21 @@ function setupEventListeners() {
             return showNotification('กรุณาระบุเหตุผลการจองด่วน (กล่องสีแดงด้านบน) ก่อนยืนยัน', 'error');
         }
 
-        // ตรวจสอบกรณีกรอกข้อมูลผู้ติดตามค้างไว้แต่ลืมกด "เพิ่มลงตะกร้า"
+        // ตรวจสอบกรณีกรอกข้อมูลผู้ติดตามค้างไว้แต่ลืมกด "เพิ่มลงตะกร้า" (ห้ามกดผ่าน เผื่อผู้ใช้ต้องการเพิ่มคนอื่นต่อ)
         const pendingFreeform = getPendingFreeformState();
         if (pendingFreeform.hasAnyInput) {
             if (!pendingFreeform.isComplete) {
                 flashFreeformAttention(document.getElementById('wp-freeform-box'));
                 return showNotification('คุณกรอกข้อมูลผู้ติดตามค้างไว้ยังไม่ครบ กรุณากรอกให้ครบแล้วกด "เพิ่มลงตะกร้า" (หรือกด ✕ ปิดกล่องหากไม่ต้องการเพิ่ม)', 'error');
             }
+            flashFreeformAttention(document.getElementById('wp-btn-add-guest'));
             if (pendingFreeform.hasBothTicketButtons) {
-                flashFreeformAttention(document.getElementById('wp-btn-add-guest'));
                 return showNotification('พบข้อมูลผู้ติดตามที่ยังไม่ได้เพิ่มลงตะกร้า กรุณากดเลือกว่าจะใช้ "โควต้าฟรี" หรือ "สิทธิ์ 50%" ก่อนยืนยันการจอง', 'error');
             }
+            return showNotification('พบข้อมูลผู้ติดตามที่ยังไม่ได้กด "เพิ่มลงตะกร้า" กรุณากดปุ่ม "เพิ่มลงตะกร้า" ด้านบนก่อนยืนยันการจอง (หรือกด ✕ ปิดกล่องหากไม่ต้องการเพิ่ม)', 'error');
         }
 
-        if (!isEmployeeEntering && WPState.cart.length === 0 && !pendingFreeform.isComplete) {
+        if (!isEmployeeEntering && WPState.cart.length === 0) {
             return showNotification('กรุณาเพิ่มพนักงาน หรือ ผู้ติดตาม อย่างน้อย 1 คน', 'error');
         }
 
@@ -1110,18 +1114,6 @@ function setupEventListeners() {
         showLoadingButton(btn, true);
 
         try {
-            // หากกรอกข้อมูลผู้ติดตามครบแล้วและมีสิทธิ์ชัดเจน (เช่น สิทธิ์ 50%) ให้นำเข้าตะกร้าให้อัตโนมัติทันที
-            if (pendingFreeform.isComplete && !pendingFreeform.hasBothTicketButtons) {
-                const autoAdded = await handleAddFreeformGuest(false);
-                if (!autoAdded) {
-                    flashFreeformAttention(document.getElementById('wp-freeform-box'));
-                    return;
-                }
-            }
-            if (!isEmployeeEntering && WPState.cart.length === 0) {
-                showNotification('กรุณาเพิ่มพนักงาน หรือ ผู้ติดตาม อย่างน้อย 1 คน', 'error');
-                return;
-            }
             // อัปโหลดรูปเฉพาะอันที่เพิ่มเข้ามาใหม่ (มีไฟล์)
             for (let guest of WPState.cart) {
                 if (guest.file) {
