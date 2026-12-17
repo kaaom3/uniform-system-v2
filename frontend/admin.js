@@ -3084,7 +3084,7 @@ function setupAdminEventListeners() {
 
         if (!company || !name || !idCard || !date || !empImgFile) return showNotification('กรุณากรอกข้อมูล เลขบัตรประชาชน และแนบรูปบัตรพนักงานให้ครบ', 'error');
         if (!/^\d{13}$/.test(idCard)) return showNotification('เลขบัตรประชาชนพนักงานในเครือต้องเป็นตัวเลข 13 หลัก', 'error');
-        if (empImgFile.size > 2 * 1024 * 1024) return showNotification('ขนาดไฟล์รูปภาพพนักงานต้องไม่เกิน 2 MB', 'error');
+        if (empImgFile.size > 4 * 1024 * 1024) return showNotification('ขนาดไฟล์รูปภาพพนักงานต้องไม่เกิน 4 MB', 'error');
 
         btn.dataset.isProcessing = 'true';
         showLoadingButton(btn, true);

@@ -831,7 +831,7 @@ function setupEventListeners() {
         
         if (!nameInput || !idCardNoInput || !file) return showNotification('กรุณากรอกข้อมูลและแนบรูปให้ครบถ้วน', 'error');
         if (!/^\d{13}$/.test(idCardNoInput)) return showNotification('เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลัก', 'error');
-        if (file.size > 2 * 1024 * 1024) return showNotification('ขนาดไฟล์รูปภาพต้องไม่เกิน 2 MB', 'error');
+        if (file.size > 4 * 1024 * 1024) return showNotification('ขนาดไฟล์รูปภาพต้องไม่เกิน 4 MB', 'error');
         
         const totalCount = WPState.relatives.length + WPState.relativesCart.length;
         if (totalCount >= 8) return showNotification('โควต้าลงทะเบียนญาติครบ 8 คนแล้ว', 'error');
@@ -1021,7 +1021,7 @@ function setupEventListeners() {
         if (!nameInput || !idCardNoInput || !idCardExpInput || !file) { showNotification('กรุณากรอกข้อมูลและแนบรูปให้ครบถ้วน', 'error'); return false; }
         if (!/^\d{13}$/.test(idCardNoInput)) { showNotification('เลขบัตรต้องเป็นตัวเลข 13 หลัก', 'error'); return false; }
         if (WPState.cart.find(c => c.fullName === nameInput)) { showNotification('เพิ่มรายชื่อนี้ไปแล้ว', 'error'); return false; }
-        if (file.size > 2 * 1024 * 1024) { showNotification('ขนาดไฟล์รูปภาพต้องไม่เกิน 2 MB', 'error'); return false; }
+        if (file.size > 4 * 1024 * 1024) { showNotification('ขนาดไฟล์รูปภาพต้องไม่เกิน 4 MB', 'error'); return false; }
 
         let forceDisc = isDiscount;
         if (btnId === 'wp-btn-add-guest' && btn.dataset.forceDiscount === 'true') forceDisc = true;
