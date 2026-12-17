@@ -870,44 +870,64 @@ function setupEventListeners() {
         }
     });
 
-    // กดยืนยันอัปโหลดลงทะเบียนญาติทั้งหมด
+    // กดยืนยันอัปโหลดลงทะเบียนญาติทั้งหมด (อัปโหลดขนานสูงสุด 3 รายการพร้อมกัน + แสดงความคืบหน้า)
     document.getElementById('wp-btn-save-all-rels')?.addEventListener('click', async (e) => {
         const btn = e.currentTarget;
         if (btn.disabled || btn.dataset.isProcessing === 'true') return;
         if (WPState.relativesCart.length === 0) return;
 
         btn.dataset.isProcessing = 'true';
-        showLoadingButton(btn, true);
-
+        const batch = [...WPState.relativesCart];
+        const total = batch.length;
         let successCount = 0;
+        const failedItems = [];
+        let firstError = null;
+
+        setButtonProgress(btn, `กำลังบันทึก 0/${total} รายการ...`);
+
         try {
-            while (WPState.relativesCart.length > 0) {
-                const item = WPState.relativesCart[0];
-                const formData = new FormData(); formData.append('image', item.file);
-                const uploadRes = await apiCall('/api/upload', 'POST', formData);
-                
-                await apiCall('/api/waterpark/relatives', 'POST', {
-                    username: currentUser.username, 
-                    fullName: item.fullName, 
-                    idCardNumber: item.idCardNumber, 
-                    idCardExpiry: item.idCardExpiry, 
-                    idCardImageUrl: uploadRes.imageUrl
-                });
-                URL.revokeObjectURL(item.localUrl);
-                WPState.relativesCart.shift();
-                successCount++;
-            }
-            
-            showNotification(`ลงทะเบียนญาติสำเร็จ ${successCount} รายการ`, 'success');
-            renderRelativesCart();
-            loadWaterparkDashboard(); 
-        } catch(err) {
+            await runWithConcurrency(batch, 3, async (item) => {
+                try {
+                    if (!item.uploadedImageUrl) {
+                        const formData = new FormData();
+                        formData.append('image', item.file);
+                        const uploadRes = await apiCall('/api/upload', 'POST', formData);
+                        item.uploadedImageUrl = uploadRes.imageUrl;
+                    }
+                    await apiCall('/api/waterpark/relatives', 'POST', {
+                        username: currentUser.username,
+                        fullName: item.fullName,
+                        idCardNumber: item.idCardNumber,
+                        idCardExpiry: item.idCardExpiry,
+                        idCardImageUrl: item.uploadedImageUrl
+                    });
+                    if (item.localUrl) URL.revokeObjectURL(item.localUrl);
+                    successCount++;
+                    setButtonProgress(btn, `กำลังบันทึก ${successCount}/${total} รายการ...`);
+                } catch (itemErr) {
+                    failedItems.push(item);
+                    if (!firstError) firstError = itemErr;
+                }
+            });
+
+            WPState.relativesCart = failedItems;
             renderRelativesCart();
             if (successCount > 0) loadWaterparkDashboard();
-            showNotification(err.message, 'error'); 
-        } finally { 
-            showLoadingButton(btn, false, 'บันทึกรายชื่อทั้งหมดสู่ระบบ'); 
-            btn.dataset.isProcessing = 'false'; 
+
+            if (failedItems.length === 0) {
+                showNotification(`ลงทะเบียนญาติสำเร็จ ${successCount} รายการ`, 'success');
+            } else if (successCount > 0) {
+                showNotification(`บันทึกสำเร็จ ${successCount}/${total} รายการ (ค้างอีก ${failedItems.length} รายการ: ${firstError?.message || 'ลองกดบันทึกอีกครั้ง'})`, 'error');
+            } else {
+                showNotification(firstError?.message || 'บันทึกรายชื่อไม่สำเร็จ กรุณาลองใหม่', 'error');
+            }
+        } catch (err) {
+            renderRelativesCart();
+            if (successCount > 0) loadWaterparkDashboard();
+            showNotification(err.message, 'error');
+        } finally {
+            showLoadingButton(btn, false, 'บันทึกรายชื่อทั้งหมดสู่ระบบ');
+            btn.dataset.isProcessing = 'false';
         }
     });
 
@@ -1111,18 +1131,24 @@ function setupEventListeners() {
         showLoadingButton(btn, true);
 
         try {
-            // อัปโหลดรูปเฉพาะอันที่เพิ่มเข้ามาใหม่ (มีไฟล์)
-            for (let guest of WPState.cart) {
-                if (guest.file) {
-                    const formData = new FormData(); 
+            // อัปโหลดรูปเฉพาะอันที่เพิ่มเข้ามาใหม่แบบขนานสูงสุด 3 รูปพร้อมกัน + แสดงความคืบหน้า
+            const guestsToUpload = WPState.cart.filter(g => g.file);
+            if (guestsToUpload.length > 0) {
+                let uploadedCount = 0;
+                setButtonProgress(btn, `กำลังอัปโหลดรูป 0/${guestsToUpload.length}...`);
+                await runWithConcurrency(guestsToUpload, 3, async (guest) => {
+                    const formData = new FormData();
                     formData.append('image', guest.file);
                     const uploadRes = await apiCall('/api/upload', 'POST', formData);
                     guest.idCardImageUrl = uploadRes.imageUrl;
-                    
+                    if (guest.localUrl) URL.revokeObjectURL(guest.localUrl);
                     delete guest.file;
                     delete guest.localUrl;
-                }
+                    uploadedCount++;
+                    setButtonProgress(btn, `กำลังอัปโหลดรูป ${uploadedCount}/${guestsToUpload.length}...`);
+                });
             }
+            setButtonProgress(btn, WPState.editingBookingId ? 'กำลังบันทึกการแก้ไข...' : 'กำลังยืนยันการจองสิทธิ์...');
 
             if (WPState.editingBookingId) {
                 await apiCall(`/api/waterpark/book/${WPState.editingBookingId}`, 'PUT', { username: currentUser.username, visitDate, isEmployeeEntering, guests: WPState.cart, urgentReason });
@@ -1227,58 +1253,99 @@ function showLoadingButton(button, isLoading, originalHTML = '') {
     }
 }
 
+function setButtonProgress(button, text) {
+    if (!button) return;
+    if (!button.dataset.originalHtml) button.dataset.originalHtml = button.innerHTML;
+    button.disabled = true;
+    button.innerHTML = `<span class="inline-flex items-center justify-center gap-2"><span class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin inline-block"></span><span>${text}</span></span>`;
+}
+
+async function runWithConcurrency(items, limit, workerFn) {
+    let nextIdx = 0;
+    const concurrency = Math.max(1, Math.min(limit, items.length));
+    const workers = Array.from({ length: concurrency }, async () => {
+        while (nextIdx < items.length) {
+            const currentIdx = nextIdx++;
+            await workerFn(items[currentIdx], currentIdx);
+        }
+    });
+    await Promise.all(workers);
+}
+
 function getImageUrl(url) {
     if(!url) return '';
     if(url.startsWith('http') || url.startsWith('data:')) return url;
     return `${API_BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
-// ================= WATERMARK PDPA =================
+// ================= WATERMARK PDPA + AUTO RESIZE =================
 async function addWatermarkToImage(file) {
     return new Promise((resolve, reject) => {
+        const MAX_DIM = 1280;
         const img = new Image();
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
-        img.onerror = () => reject(new Error('รูปแบบรูปภาพไม่รองรับ (แนะนำ JPG หรือ PNG)'));
-        reader.onload = (e) => {
-            img.src = e.target.result;
-            img.onload = () => {
+        const sourceUrl = URL.createObjectURL(file);
+
+        const cleanupSource = () => {
+            try { URL.revokeObjectURL(sourceUrl); } catch (_) {}
+        };
+
+        img.onerror = () => {
+            cleanupSource();
+            reject(new Error('รูปแบบรูปภาพไม่รองรับ (แนะนำ JPG หรือ PNG)'));
+        };
+
+        img.onload = () => {
+            try {
+                let targetW = img.width;
+                let targetH = img.height;
+                if (targetW > MAX_DIM || targetH > MAX_DIM) {
+                    const scale = Math.min(MAX_DIM / targetW, MAX_DIM / targetH);
+                    targetW = Math.round(targetW * scale);
+                    targetH = Math.round(targetH * scale);
+                }
+
                 const canvas = document.createElement('canvas');
                 const ctx = canvas.getContext('2d');
-                canvas.width = img.width;
-                canvas.height = img.height;
-                ctx.drawImage(img, 0, 0);
+                canvas.width = targetW;
+                canvas.height = targetH;
+                ctx.drawImage(img, 0, 0, targetW, targetH);
+                cleanupSource();
 
                 const minDim = Math.min(canvas.width, canvas.height);
-                const fontSize = Math.max(24, Math.floor(minDim * 0.065)); // เพิ่มขนาดฟอนต์ใหญ่ขึ้น
+                const fontSize = Math.max(18, Math.floor(minDim * 0.055));
                 ctx.font = `bold ${fontSize}px Sarabun, sans-serif`;
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.65)'; // สีขาวทึบขึ้น
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
-                ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)'; // ขอบดำเข้มขึ้น
-                ctx.lineWidth = 5; // เส้นขอบหนาขึ้น
+                ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
+                ctx.lineWidth = Math.max(2, Math.round(fontSize * 0.1));
 
                 ctx.translate(canvas.width / 2, canvas.height / 2);
                 ctx.rotate(-Math.PI / 4);
-                
+
                 const text = 'ใช้สำหรับแนบขอสวัสดิการ Vana Nava เท่านั้น';
                 ctx.strokeText(text, 0, 0);
                 ctx.fillText(text, 0, 0);
 
                 ctx.strokeText(text, 0, canvas.height / 2);
                 ctx.fillText(text, 0, canvas.height / 2);
-                
+
                 ctx.strokeText(text, 0, -canvas.height / 2);
                 ctx.fillText(text, 0, -canvas.height / 2);
 
                 canvas.toBlob((blob) => {
                     if (!blob) return reject(new Error('ไม่สามารถประมวลผลรูปภาพได้'));
-                    const newFile = new File([blob], file.name, { type: 'image/jpeg', lastModified: Date.now() });
+                    const jpgName = (file.name || 'idcard.jpg').replace(/\.[^.]+$/, '') + '.jpg';
+                    const newFile = new File([blob], jpgName, { type: 'image/jpeg', lastModified: Date.now() });
                     resolve({ file: newFile, url: URL.createObjectURL(blob) });
-                }, 'image/jpeg', 0.85);
-            };
+                }, 'image/jpeg', 0.80);
+            } catch (err) {
+                cleanupSource();
+                reject(err);
+            }
         };
-        reader.readAsDataURL(file);
+
+        img.src = sourceUrl;
     });
 }
-// ==================================================
+// ================================================================
