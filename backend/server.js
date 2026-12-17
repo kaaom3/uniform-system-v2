@@ -3,8 +3,6 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const multer = require('multer');
-const cloudinary = require('cloudinary').v2;
-const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -150,9 +148,8 @@ app.post('/api/settings', async (req, res) => {
 });
 
 // ==========================================
-// ☁️ / 💾 STORAGE CONFIG (Local Server หรือ Cloudinary)
+// 💾 STORAGE CONFIG (Local Server Only)
 // ==========================================
-const STORAGE_MODE = (process.env.STORAGE_MODE || 'cloudinary').toLowerCase();
 const LOCAL_UPLOAD_DIR = process.env.LOCAL_UPLOAD_DIR
     ? path.resolve(process.env.LOCAL_UPLOAD_DIR)
     : path.join(__dirname, 'uploads', 'images');
@@ -165,47 +162,23 @@ fs.mkdirSync(CSV_UPLOAD_DIR, { recursive: true });
 app.use('/uploads/images', express.static(LOCAL_UPLOAD_DIR));
 app.use(express.static(path.join(__dirname, '../frontend')));
 
-let upload;
-if (STORAGE_MODE === 'local') {
-    console.log(`💾 Storage Mode: LOCAL (${LOCAL_UPLOAD_DIR})`);
-    const localStorage = multer.diskStorage({
-        destination: (req, file, cb) => cb(null, LOCAL_UPLOAD_DIR),
-        filename: (req, file, cb) => {
-            const ext = (path.extname(file.originalname) || '.jpg').toLowerCase();
-            const safeExt = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext) ? ext : '.jpg';
-            cb(null, `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${safeExt}`);
-        }
-    });
-    upload = multer({
-        storage: localStorage,
-        limits: { fileSize: 5 * 1024 * 1024 },
-        fileFilter: (req, file, cb) => {
-            if (/^image\/(jpeg|jpg|png|webp)$/.test(file.mimetype)) cb(null, true);
-            else cb(new Error('อนุญาตเฉพาะไฟล์รูปภาพ (JPG, PNG, WEBP)'));
-        }
-    });
-} else {
-    console.log('☁️ Storage Mode: CLOUDINARY');
-    if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY) {
-        console.error("⚠️ คำเตือน: ยังไม่ได้ตั้งค่าคีย์ Cloudinary ในไฟล์ .env หรือ บนเว็บ Render");
+console.log(`💾 Storage Mode: LOCAL (${LOCAL_UPLOAD_DIR})`);
+const localStorage = multer.diskStorage({
+    destination: (req, file, cb) => cb(null, LOCAL_UPLOAD_DIR),
+    filename: (req, file, cb) => {
+        const ext = (path.extname(file.originalname) || '.jpg').toLowerCase();
+        const safeExt = ['.jpg', '.jpeg', '.png', '.webp'].includes(ext) ? ext : '.jpg';
+        cb(null, `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${safeExt}`);
     }
-
-    cloudinary.config({
-        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-        api_key: process.env.CLOUDINARY_API_KEY,
-        api_secret: process.env.CLOUDINARY_API_SECRET
-    });
-
-    const storage = new CloudinaryStorage({
-        cloudinary: cloudinary,
-        params: {
-            folder: 'uniform_system', 
-            allowed_formats: ['jpg', 'png', 'jpeg', 'webp']
-        }
-    });
-
-    upload = multer({ storage: storage });
-}
+});
+const upload = multer({
+    storage: localStorage,
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        if (/^image\/(jpeg|jpg|png|webp)$/.test(file.mimetype)) cb(null, true);
+        else cb(new Error('อนุญาตเฉพาะไฟล์รูปภาพ (JPG, PNG, WEBP)'));
+    }
+});
 
 // ==========================================
 // 🔗 เชื่อมต่อ MONGODB
@@ -617,10 +590,8 @@ app.post('/api/upload', (req, res) => {
         }
         try {
             if (!req.file) return res.status(400).json({ error: "ไม่พบไฟล์ที่อัปโหลด" });
-            const imageUrl = STORAGE_MODE === 'local'
-                ? `/uploads/images/${req.file.filename}`
-                : req.file.path;
-            console.log(`✅ อัปโหลดรูปสำเร็จ (${STORAGE_MODE}):`, imageUrl);
+            const imageUrl = `/uploads/images/${req.file.filename}`;
+            console.log(`✅ อัปโหลดรูปสำเร็จ (local):`, imageUrl);
             res.json({ imageUrl });
         } catch (err) {
             console.error("❌ อัปโหลดรูปล้มเหลว:", err);

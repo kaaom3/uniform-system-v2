@@ -4,7 +4,6 @@ const User = require('../models/User');
 const WaterparkRelative = require('../models/WaterparkRelative');
 const WaterparkBooking = require('../models/WaterparkBooking');
 
-const cloudinary = require('cloudinary').v2;
 const cron = require('node-cron');
 const nodemailer = require('nodemailer');
 const PDFDocument = require('pdfkit');
@@ -359,35 +358,21 @@ const LOCAL_UPLOAD_DIR = process.env.LOCAL_UPLOAD_DIR
 
 const isStoredImageUrl = (imageUrl) => {
     if (!imageUrl || imageUrl === 'DELETED') return false;
-    return imageUrl.includes('cloudinary.com') || imageUrl.startsWith('/uploads/images/');
+    return imageUrl.startsWith('/uploads/images/');
 };
 
-const deleteCloudinaryImage = async (imageUrl) => {
+const deleteStoredImage = async (imageUrl) => {
     if (!imageUrl || imageUrl === 'DELETED') return;
-    if (imageUrl.startsWith('/uploads/images/')) {
-        try {
-            const filename = path.basename(imageUrl);
-            const filePath = path.join(LOCAL_UPLOAD_DIR, filename);
-            if (fs.existsSync(filePath)) {
-                fs.unlinkSync(filePath);
-                console.log(`[Local Storage] Deleted image: ${filename}`);
-            }
-        } catch (err) {
-            console.error('[Local Storage] Delete Error:', err.message);
-        }
-        return;
-    }
-    if (!imageUrl.includes('cloudinary.com')) return;
+    if (!imageUrl.startsWith('/uploads/images/')) return;
     try {
-        const regex = /\/upload\/(?:v\d+\/)?([^.]+)/;
-        const match = imageUrl.match(regex);
-        if (match && match[1]) {
-            const publicId = match[1];
-            await cloudinary.uploader.destroy(publicId);
-            console.log(`[Cloudinary] Deleted image: ${publicId}`);
+        const filename = path.basename(imageUrl);
+        const filePath = path.join(LOCAL_UPLOAD_DIR, filename);
+        if (fs.existsSync(filePath)) {
+            fs.unlinkSync(filePath);
+            console.log(`[Local Storage] Deleted image: ${filename}`);
         }
     } catch (err) {
-        console.error('[Cloudinary] Delete Error:', err.message);
+        console.error('[Local Storage] Delete Error:', err.message);
     }
 };
 
@@ -580,7 +565,7 @@ router.delete('/relatives/:id', async (req, res) => {
                 'guests.idCardImageUrl': relative.idCardImageUrl
             });
             if (!isStillReferenced) {
-                await deleteCloudinaryImage(relative.idCardImageUrl);
+                await deleteStoredImage(relative.idCardImageUrl);
             }
         }
 
@@ -1415,7 +1400,7 @@ router.put('/admin/remove-guest/:id', async (req, res) => {
         if (removedGuest.idCardImageUrl && removedGuest.idCardImageUrl !== 'DELETED') {
             const isRelative = await WaterparkRelative.exists({ idCardImageUrl: removedGuest.idCardImageUrl });
             if (!isRelative) {
-                await deleteCloudinaryImage(removedGuest.idCardImageUrl);
+                await deleteStoredImage(removedGuest.idCardImageUrl);
             }
         }
         
@@ -1466,8 +1451,8 @@ cron.schedule('0 17 * * 0', async () => {
             visitDate: { $lt: bangkokTodayStart },
             status: { $in: ['Approved', 'Rejected', 'Cancelled'] },
             $or: [
-                { 'guests.idCardImageUrl': { $regex: 'cloudinary\\.com|^/uploads/images/' } },
-                { affiliateIdCardImageUrl: { $regex: 'cloudinary\\.com|^/uploads/images/' } }
+                { 'guests.idCardImageUrl': { $regex: '^/uploads/images/' } },
+                { affiliateIdCardImageUrl: { $regex: '^/uploads/images/' } }
             ]
         });
 
@@ -1583,14 +1568,14 @@ cron.schedule('0 17 * * 0', async () => {
         for (let b of bookings) {
             let isModified = false;
             if (b.affiliateIdCardImageUrl && externalGuestImages.has(b.affiliateIdCardImageUrl)) {
-                await deleteCloudinaryImage(b.affiliateIdCardImageUrl);
+                await deleteStoredImage(b.affiliateIdCardImageUrl);
                 b.affiliateIdCardImageUrl = 'DELETED';
                 isModified = true;
                 deletedCount++;
             }
             for (let g of b.guests) {
                 if (g.idCardImageUrl && externalGuestImages.has(g.idCardImageUrl)) {
-                    await deleteCloudinaryImage(g.idCardImageUrl);
+                    await deleteStoredImage(g.idCardImageUrl);
                     g.idCardImageUrl = 'DELETED'; 
                     isModified = true;
                     deletedCount++;
