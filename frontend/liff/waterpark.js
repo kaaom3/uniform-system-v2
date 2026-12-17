@@ -406,7 +406,7 @@ function setupUIByTier() {
             btnFree.dataset.forceDiscount = 'true';
         }
         const textLabel = document.getElementById('wp-btn-add-guest-text');
-        if (textLabel) textLabel.textContent = 'เพิ่มลงตะกร้า (สิทธิ์ 50%)';
+        if (textLabel) textLabel.textContent = 'เพิ่มเข้ารายการจอง (สิทธิ์ 50%)';
 
         if (btnDiscount) btnDiscount.classList.add('hidden');
         renderRelativesList();
@@ -443,8 +443,8 @@ function setupUIByTier() {
         }
         const textLabel = document.getElementById('wp-btn-add-guest-text');
         if (textLabel) textLabel.textContent = WPState.isFreeQuotaLocked
-            ? 'เพิ่มลงตะกร้า (สิทธิ์ 50% - ใช้สิทธิ์ฟรีครบแล้ว)'
-            : 'เพิ่มลงตะกร้า (ใช้โควต้าฟรี)';
+            ? 'เพิ่มเข้ารายการจอง (สิทธิ์ 50% - ใช้สิทธิ์ฟรีครบแล้ว)'
+            : 'เพิ่มเข้ารายการจอง (ใช้โควต้าฟรี)';
     }
 
     document.getElementById('wp-guest-freeform-section')?.classList.add('hidden');
@@ -511,7 +511,7 @@ function renderRelativesList() {
                             <p class="text-xs font-bold text-[#0054a8]">${rel.fullName}</p>
                         </div>
                         <div class="flex items-center gap-2">
-                            <button type="button" class="add-rel-cart-btn text-slate-800 bg-vana-cyan/10 hover:bg-cyan-500/20 border border-cyan-500/30 hover:border-cyan-400 p-2 rounded-lg shadow-sm transition-all transform hover:-translate-y-0.5" data-id="${rel._id}" title="เพิ่มเข้าตะกร้า">
+                            <button type="button" class="add-rel-cart-btn text-slate-800 bg-vana-cyan/10 hover:bg-cyan-500/20 border border-cyan-500/30 hover:border-cyan-400 p-2 rounded-lg shadow-sm transition-all transform hover:-translate-y-0.5" data-id="${rel._id}" title="เพิ่มเข้ารายการจอง">
                                 <svg class="w-4 h-4 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M12 4v16m8-8H4"></path></svg>
                             </button>
                         </div>
@@ -778,11 +778,11 @@ function setupEventListeners() {
         banner.classList.remove('hidden');
         banner.className = 'mt-6 mb-2 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-2 shadow-sm';
         if (state.isComplete && state.hasBothTicketButtons) {
-            textEl.textContent = 'กรอกข้อมูลผู้ติดตามครบแล้ว กรุณากดเลือก "เพิ่มลงตะกร้า (ใช้โควต้าฟรี)" หรือ "เพิ่ม (สิทธิ์ 50%)" ด้านบนก่อนกดยืนยันการจอง';
+            textEl.textContent = 'กรอกข้อมูลผู้ติดตามครบแล้ว กรุณากดเลือก "เพิ่มเข้ารายการจอง (ใช้โควต้าฟรี)" หรือ "เพิ่ม (สิทธิ์ 50%)" ด้านบนก่อนกดยืนยันการจอง';
         } else if (state.isComplete) {
-            textEl.textContent = 'กรอกข้อมูลผู้ติดตามครบแล้ว กรุณากดปุ่ม "เพิ่มลงตะกร้า" ด้านบนก่อนกดยืนยันการจอง (เพื่อให้เพิ่มรายชื่อคนอื่นต่อได้)';
+            textEl.textContent = 'กรอกข้อมูลผู้ติดตามครบแล้ว กรุณากดปุ่ม "เพิ่มเข้ารายการจอง" ด้านบนก่อนกดยืนยันการจอง (เพื่อให้เพิ่มรายชื่อคนอื่นต่อได้)';
         } else {
-            textEl.textContent = 'คุณกรอกข้อมูลผู้ติดตามค้างไว้ยังไม่ครบ กรุณากรอกให้ครบแล้วกด "เพิ่มลงตะกร้า" (หรือกด ✕ ปิดกล่องหากไม่ต้องการเพิ่ม)';
+            textEl.textContent = 'คุณกรอกข้อมูลผู้ติดตามค้างไว้ยังไม่ครบ กรุณากรอกให้ครบแล้วกด "เพิ่มเข้ารายการจอง" (หรือกด ✕ ปิดกล่องหากไม่ต้องการเพิ่ม)';
         }
     }
 
@@ -1093,18 +1093,18 @@ function setupEventListeners() {
             return showNotification('กรุณาระบุเหตุผลการจองด่วน (กล่องสีแดงด้านบน) ก่อนยืนยัน', 'error');
         }
 
-        // ตรวจสอบกรณีกรอกข้อมูลผู้ติดตามค้างไว้แต่ลืมกด "เพิ่มลงตะกร้า" (ห้ามกดผ่าน เผื่อผู้ใช้ต้องการเพิ่มคนอื่นต่อ)
+        // ตรวจสอบกรณีกรอกข้อมูลผู้ติดตามค้างไว้แต่ลืมกด "เพิ่มเข้ารายการจอง" (ห้ามกดผ่าน เผื่อผู้ใช้ต้องการเพิ่มคนอื่นต่อ)
         const pendingFreeform = getPendingFreeformState();
         if (pendingFreeform.hasAnyInput) {
             if (!pendingFreeform.isComplete) {
                 flashFreeformAttention(document.getElementById('wp-freeform-box'));
-                return showNotification('คุณกรอกข้อมูลผู้ติดตามค้างไว้ยังไม่ครบ กรุณากรอกให้ครบแล้วกด "เพิ่มลงตะกร้า" (หรือกด ✕ ปิดกล่องหากไม่ต้องการเพิ่ม)', 'error');
+                return showNotification('คุณกรอกข้อมูลผู้ติดตามค้างไว้ยังไม่ครบ กรุณากรอกให้ครบแล้วกด "เพิ่มเข้ารายการจอง" (หรือกด ✕ ปิดกล่องหากไม่ต้องการเพิ่ม)', 'error');
             }
             flashFreeformAttention(document.getElementById('wp-btn-add-guest'));
             if (pendingFreeform.hasBothTicketButtons) {
-                return showNotification('พบข้อมูลผู้ติดตามที่ยังไม่ได้เพิ่มลงตะกร้า กรุณากดเลือกว่าจะใช้ "โควต้าฟรี" หรือ "สิทธิ์ 50%" ก่อนยืนยันการจอง', 'error');
+                return showNotification('พบข้อมูลผู้ติดตามที่ยังไม่ได้เพิ่มเข้ารายการจอง กรุณากดเลือกว่าจะใช้ "โควต้าฟรี" หรือ "สิทธิ์ 50%" ก่อนยืนยันการจอง', 'error');
             }
-            return showNotification('พบข้อมูลผู้ติดตามที่ยังไม่ได้กด "เพิ่มลงตะกร้า" กรุณากดปุ่ม "เพิ่มลงตะกร้า" ด้านบนก่อนยืนยันการจอง (หรือกด ✕ ปิดกล่องหากไม่ต้องการเพิ่ม)', 'error');
+            return showNotification('พบข้อมูลผู้ติดตามที่ยังไม่ได้กด "เพิ่มเข้ารายการจอง" กรุณากดปุ่ม "เพิ่มเข้ารายการจอง" ด้านบนก่อนยืนยันการจอง (หรือกด ✕ ปิดกล่องหากไม่ต้องการเพิ่ม)', 'error');
         }
 
         if (!isEmployeeEntering && WPState.cart.length === 0) {
